@@ -1,0 +1,39 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+
+# Laufzeitdaten
+backend/data/
+*.db
+*.db-wal
+*.db-shm
+logs/
+
+# Secrets – niemals committen
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Node / Frontend
+node_modules/
+dist/
+*.tsbuildinfo
+
+# Inventur enthält lokale Pfade – nur nach Prüfung bewusst hinzufügen
+docs/inventory/inventory-*.json
+
+# OS / Editor
+Thumbs.db
+.DS_Store
+.vscode/*
+!.vscode/extensions.json
+
+# Gebauter Starter (scripts/build-exe.ps1)
+/AI Command Center.exe

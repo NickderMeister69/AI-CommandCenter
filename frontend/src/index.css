@@ -1,0 +1,241 @@
+@import "tailwindcss";
+
+/*
+ * Gestaltung: moderne Windows-App im dunklen Leitstand-Look.
+ * Segoe UI Variable, abgerundete Flächen. Dunkles, futuristisches Schema (Nachtblau, Glasflächen, Leuchtfarben).
+ *
+ * Die Tailwind-Skalen slate/sky/emerald/amber/rose zeigen auf CSS-Variablen, die je Modus belegt
+ * werden. Konvention der Klassen (unverändert in allen Seiten):
+ *   slate-950 Seitenhintergrund · 900 Fläche · 800 Trennlinie/Hover · 700 Kante/Auswahl
+ *   slate-600…400 Nebentext · 300…50 Text bis Überschrift
+ */
+@theme {
+  --font-sans: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-display: "Segoe UI Variable Display", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "Cascadia Mono", "Cascadia Code", Consolas, ui-monospace, monospace;
+
+  --color-slate-50: var(--n-50);
+  --color-slate-100: var(--n-100);
+  --color-slate-200: var(--n-200);
+  --color-slate-300: var(--n-300);
+  --color-slate-400: var(--n-400);
+  --color-slate-500: var(--n-500);
+  --color-slate-600: var(--n-600);
+  --color-slate-700: var(--n-700);
+  --color-slate-800: var(--n-800);
+  --color-slate-900: var(--n-900);
+  --color-slate-950: var(--n-950);
+
+  --color-sky-300: var(--a-text);
+  --color-sky-400: var(--a-text);
+  --color-sky-500: var(--a-line);
+  --color-sky-600: var(--a-fill);
+  --color-sky-700: var(--a-line);
+  --color-sky-950: var(--a-tint);
+
+  --color-emerald-200: var(--ok-text);
+  --color-emerald-800: var(--ok-line);
+  --color-emerald-950: var(--ok-tint);
+  --color-amber-200: var(--busy-text);
+  --color-amber-300: var(--busy-text);
+  --color-amber-800: var(--busy-line);
+  --color-amber-950: var(--busy-tint);
+  --color-rose-100: var(--stop-text);
+  --color-rose-200: var(--stop-text);
+  --color-rose-300: var(--stop-text);
+  --color-rose-800: var(--stop-line);
+  --color-rose-950: var(--stop-tint);
+
+  --color-accent: var(--a-fill);
+  --color-accent-hover: var(--a-fill-hover);
+  --color-on-accent: var(--a-on);
+
+  --color-lamp-ok: var(--ok-dot);
+  --color-lamp-busy: var(--busy-dot);
+  --color-lamp-stop: var(--stop-dot);
+  --color-lamp-off: var(--n-600);
+
+  --color-use-input: var(--u-input);
+  --color-use-output: var(--u-output);
+  --color-use-cache-read: var(--u-cache-read);
+  --color-use-cache-write: var(--u-cache-write);
+
+  --radius-card: 8px;
+}
+
+:root {
+  color-scheme: dark;
+  /* neutral: tiefes Nachtblau (950 = Seite, 50 = Überschrift) */
+  --n-950: #070b14;
+  --n-900: #0f1522;
+  --n-800: #1b2333;
+  --n-700: #2a3447;
+  --n-600: #4a5670;
+  --n-500: #7a87a3;
+  --n-400: #9aa6bf;
+  --n-300: #c2cadb;
+  --n-200: #dbe1ec;
+  --n-100: #e9edf5;
+  --n-50: #f7f9fc;
+  /* Akzent: elektrisches Cyan */
+  --a-fill: #3ddcff;
+  --a-fill-hover: #7ae8ff;
+  --a-on: #03131c;
+  --a-text: #6fe3ff;
+  --a-line: #1f6f86;
+  --a-tint: #0b2a36;
+  --a-glow: rgb(61 220 255 / 0.35);
+  /* Zustände */
+  --ok-dot: #34f5a4;
+  --ok-text: #6ff7bd;
+  --ok-line: #1c5c45;
+  --ok-tint: #0c2a22;
+  --busy-dot: #ffc93d;
+  --busy-text: #ffd76e;
+  --busy-line: #6b5414;
+  --busy-tint: #2c230b;
+  --stop-dot: #ff4d7d;
+  --stop-text: #ff8aa8;
+  --stop-line: #6e2238;
+  --stop-tint: #2c0f19;
+  /* Verbrauchsarten */
+  --u-input: #3ddcff;
+  --u-output: #ffb13d;
+  --u-cache-read: #2b4a66;
+  --u-cache-write: #a78bfa;
+  /* Mindmap: Kern und Astfarben */
+  --core-1: #ffd27a;
+  --core-2: #ff8a1f;
+  --core-glow: rgb(255 154 46 / 0.55);
+  --b1: #8f7bff;
+  --b2: #4f8dff;
+  --b3: #c46bff;
+  --b4: #3ddcff;
+  --b5: #ff7ab8;
+  --b6: #c9a36b;
+  --elevation: 0 0 0 1px rgb(255 255 255 / 0.02), 0 8px 30px rgb(0 0 0 / 0.35);
+  --glass: rgb(15 21 34 / 0.72);
+}
+
+@layer base {
+  body {
+    font-family: var(--font-sans);
+    color: var(--n-100);
+    -webkit-font-smoothing: antialiased;
+    background-color: var(--n-950);
+    background-image:
+      radial-gradient(1200px 600px at 85% -10%, rgb(61 220 255 / 0.10), transparent 60%),
+      radial-gradient(900px 600px at -10% 110%, rgb(180 140 255 / 0.10), transparent 60%),
+      radial-gradient(rgb(255 255 255 / 0.045) 1px, transparent 1px);
+    background-size: auto, auto, 22px 22px;
+    background-attachment: fixed;
+  }
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font-display);
+    font-weight: 600;
+  }
+  :focus-visible {
+    outline: 2px solid var(--a-fill);
+    outline-offset: 2px;
+    border-radius: 4px;
+  }
+  input[type="checkbox"] {
+    accent-color: var(--a-fill);
+  }
+}
+
+@utility tnum {
+  font-variant-numeric: tabular-nums;
+}
+
+@utility elevated {
+  box-shadow: var(--elevation);
+}
+
+/* Glasfläche: halbtransparent mit Unschärfe, feine Lichtkante oben */
+@utility glass {
+  background: var(--glass);
+  backdrop-filter: blur(14px) saturate(140%);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.04),
+    var(--elevation);
+}
+
+@utility glow-accent {
+  box-shadow: 0 0 0 1px var(--a-line), 0 0 24px var(--a-glow);
+}
+
+@utility text-gradient {
+  background: linear-gradient(90deg, var(--b1), var(--b2));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+/* Laufende Tätigkeit: ruhiges Glimmen der Statusanzeige, keine Bewegung. */
+@keyframes lamp-glow {
+  50% {
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--busy-dot) 30%, transparent);
+  }
+}
+@utility lamp-live {
+  animation: lamp-glow 1.6s ease-in-out infinite;
+}
+/* Agentennetz: Impulse auf aktiven Verbindungen, Ausbreitungsring um arbeitende Knoten */
+@keyframes net-flow {
+  to {
+    stroke-dashoffset: -28;
+  }
+}
+@utility net-pulse {
+  stroke-dasharray: 2 26;
+  animation: net-flow 0.9s linear infinite;
+}
+@keyframes net-ping-kf {
+  from {
+    transform: scale(1);
+    opacity: 0.7;
+  }
+  to {
+    transform: scale(1.9);
+    opacity: 0;
+  }
+}
+@utility net-ping {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: net-ping-kf 1.8s ease-out infinite;
+}
+@keyframes mm-spin-kf {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@utility mm-spin {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: mm-spin-kf 24s linear infinite;
+}
+/* Delegationslinie: Striche fließen Richtung Agent */
+@keyframes mm-flow-kf {
+  to {
+    stroke-dashoffset: -22;
+  }
+}
+@utility mm-flow {
+  animation: mm-flow-kf 0.9s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .lamp-live,
+  .net-pulse,
+  .net-ping,
+  .mm-flow,
+  .mm-spin {
+    animation: none;
+  }
+  .net-ping {
+    opacity: 0;
+  }
+}

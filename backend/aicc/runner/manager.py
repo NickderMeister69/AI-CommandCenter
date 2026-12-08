@@ -1,0 +1,792 @@
+"""Verwaltung von Agentenläufen und automatischen Prüfungen.
+
+Ablauf eines Agentenlaufs:
+1. `start_run` prüft Voraussetzungen (Agent aktiv, Adapter implementiert, Berechtigung `exec.shell`,
+   Projekt mit Arbeitsordner, kein anderer aktiver Lauf) und legt einen `Run` an.
+2. Ein Hintergrund-Thread führt den Prozess aus (höchstens `max_parallel_runs` gleichzeitig),
+   schreibt das vollständige Protokoll in eine Datei und meldet die Ausgabe gebündelt als Ereignisse.
+3. Nach dem Ende: Ergebnis = tatsächliche Ausgabe, Nachricht des Agenten an den Orchestrator,
+   Verbrauch (Laufzeit gemessen; Tokens/Kosten nur, wenn der Adapter sie liefert), Statuswechsel:
+   Erfolg → „In Prüfung“ (das Qualitätsgate entscheidet), Fehler/Timeout → „Blockiert“,
+   Abbruch → „Wartend“. Ein Lauf schließt eine Aufgabe nie selbst als erfolgreich ab.
+
+Nach einem Neustart gelten offene Läufe als „unterbrochen“, ihre Aufgaben als „blockiert“.
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+import threading
+import time
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any, TypeVar
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session, sessionmaker
+
+from aicc.adapters import registry
+from aicc.adapters.base import AdapterConfigError, DirectAdapter, Measured, OutputParser, RunRequest
+from aicc.config import Settings
+from aicc.domain.enums import (
+    ACTIVE_RUN_STATES,
+    ActorKind,
+    AgentStatus,
+    CheckKind,
+    CheckStatus,
+    MeasurementQuality,
+    MessageType,
+    RecipientKind,
+    RunStatus,
+    TaskStatus,
+)
+from aicc.models import Agent, Message, Project, QualityCheck, Run, Task, utcnow
+from aicc.runner.process import ProcessOutcome, ProcessSpec, run_process
+from aicc.services import events, messages, tasks, usage, worktrees
+from aicc.services.errors import ConflictError, NotFoundError
+
+log = logging.getLogger(__name__)
+
+REQUIRED_PERMISSION = "exec.shell"  # Standard für CLI-Agenten; Adapter legen ihre Anforderung selbst fest
+_STARTABLE = {TaskStatus.ASSIGNED, TaskStatus.IN_PROGRESS}
+_OUTPUT_FLUSH_SECONDS = 0.5
+_OUTPUT_BATCH_LINES = 200
+_MAX_STREAMED_LINES = 5000  # danach nur noch ins Protokoll; Oberfläche zeigt Hinweis
+
+
+class RunManager:
+    def __init__(self, session_factory: sessionmaker[Session], settings: Settings) -> None:
+        self._factory = session_factory
+        self._settings = settings
+        self._slots = threading.BoundedSemaphore(settings.max_parallel_runs)
+        # Lokale Modelle teilen sich die Grafikkarte → eigene, kleinere Warteschlange
+        self._gpu = threading.BoundedSemaphore(settings.local_model_parallel)
+        self._cancel: dict[str, threading.Event] = {}
+        self._threads: dict[str, threading.Thread] = {}
+        self._lock = threading.Lock()
+        self._runs_dir = Path(settings.runs_dir)
+
+    # ------------------------------------------------------------------ öffentliche API
+    def start_run(self, session: Session, task_id: str, *, actor: ActorKind = ActorKind.USER) -> Run:
+        task = tasks.get(session, task_id)
+        if task.status not in _STARTABLE:
+            raise ConflictError(
+                "Ein Lauf kann nur bei Status „zugewiesen“ oder „in Bearbeitung“ starten "
+                f"(aktuell: {task.status.value})."
+            )
+        if task.responsible_agent_id is None:
+            raise ConflictError("Die Aufgabe hat keinen verantwortlichen Agenten.")
+        agent = _require(session.get(Agent, task.responsible_agent_id), "Agent")
+        problems = self._agent_problems(agent)
+        impl = registry.implementation(agent.adapter_type)
+        needs_folder = impl is None or impl.capabilities.supports_working_directory
+        if task.project_id is None and needs_folder:
+            problems.append("Die Aufgabe ist keinem Projekt (Arbeitsordner) zugeordnet.")
+        project = session.get(Project, task.project_id) if task.project_id else None
+        if project is not None and not os.path.isdir(project.path):
+            problems.append(f"Arbeitsordner existiert nicht: {project.path}")
+        active = session.scalar(
+            select(Run.id).where(Run.task_id == task.id, Run.status.in_(ACTIVE_RUN_STATES))
+        )
+        if active is not None:
+            problems.append("Für diese Aufgabe läuft bereits ein Lauf.")
+        busy = session.scalar(
+            select(Run.id).where(Run.agent_id == agent.id, Run.status.in_(ACTIVE_RUN_STATES))
+        )
+        if busy is not None:
+            problems.append(f"Agent „{agent.name}“ arbeitet bereits an einem anderen Lauf.")
+        if problems:
+            raise ConflictError("Lauf kann nicht gestartet werden.", details=problems)
+        try:
+            adapter = registry.instantiate(agent.adapter_type, agent.config)
+        except (LookupError, AdapterConfigError) as exc:
+            raise ConflictError(f"Adapter nicht nutzbar: {exc}") from exc
+
+        workdir = project.path if project is not None else ""
+        if project is not None and needs_folder:
+            # Schreibende Agenten arbeiten in einem eigenen Git-Worktree (ein vorhandener wird weiter genutzt)
+            wt = worktrees.active(session, task.id)
+            if wt is None and worktrees.needs_worktree(agent, project):
+                wt = worktrees.ensure(session, self._settings, task, project)
+            if wt is not None:
+                workdir = worktrees.workdir(wt)
+
+        request = RunRequest(
+            task_id=task.id,
+            title=task.title,
+            description=task.description,
+            category=task.category.value,
+            working_directory=workdir,
+            messages=self._context_messages(session, task.id, agent.id),
+            permissions=tuple(agent.permissions),
+        )
+        if isinstance(adapter, DirectAdapter):
+            plan = None
+            command = adapter.describe()
+        else:
+            plan = adapter.plan(request)
+            command = _display_command(plan.argv, plan.stdin)
+
+        run = Run(
+            task_id=task.id,
+            agent_id=agent.id,
+            status=RunStatus.QUEUED,
+            started_by_kind=actor,
+            working_directory=workdir,
+            command=command,
+        )
+        session.add(run)
+        session.flush()
+        if task.status is TaskStatus.ASSIGNED:
+            tasks.apply_status(session, task, TaskStatus.IN_PROGRESS, f"Lauf gestartet ({agent.name})", actor)
+        agent.status = AgentStatus.BUSY
+        agent.status_reason = f"Lauf für Aufgabe „{task.title}“"
+        agent.last_activity_at = utcnow()
+        events.record(
+            session,
+            "run.queued",
+            actor_kind=actor,
+            task_id=task.id,
+            agent_id=agent.id,
+            data={"run_id": run.id, "command": run.command, "working_directory": run.working_directory},
+        )
+        session.commit()
+
+        cancel = threading.Event()
+        if plan is None:
+            direct = adapter if isinstance(adapter, DirectAdapter) else None
+            thread = threading.Thread(
+                target=self._execute_direct,
+                args=(run.id, direct, request, cancel),
+                name=f"aicc-run-{run.id[:8]}",
+                daemon=True,
+            )
+        else:
+            spec = ProcessSpec(
+                argv=plan.argv,
+                cwd=workdir,
+                stdin=plan.stdin,
+                timeout_seconds=plan.timeout_seconds,
+                env=plan.env,
+            )
+            parser = adapter.output_parser() if not isinstance(adapter, DirectAdapter) else None
+            thread = threading.Thread(
+                target=self._execute_run,
+                args=(run.id, spec, cancel, parser),
+                name=f"aicc-run-{run.id[:8]}",
+                daemon=True,
+            )
+        with self._lock:
+            self._cancel[run.id] = cancel
+            self._threads[run.id] = thread
+        thread.start()
+        return run
+
+    def cancel_run(self, session: Session, run_id: str) -> Run:
+        run = session.get(Run, run_id)
+        if run is None:
+            raise NotFoundError(f"Lauf {run_id} nicht gefunden.")
+        if run.status not in ACTIVE_RUN_STATES:
+            raise ConflictError(f"Lauf ist bereits beendet (Status: {run.status.value}).")
+        with self._lock:
+            event = self._cancel.get(run_id)
+        if event is None:
+            raise ConflictError("Lauf wird von diesem Backend-Prozess nicht verwaltet.")
+        event.set()
+        events.record(
+            session,
+            "run.cancel_requested",
+            actor_kind=ActorKind.USER,
+            task_id=run.task_id,
+            agent_id=run.agent_id,
+            data={"run_id": run.id},
+        )
+        session.commit()
+        return run
+
+    def run_checks(self, session: Session, task_id: str) -> list[QualityCheck]:
+        """Legt die Prüfungen des Projekts an (Status offen) und führt sie im Hintergrund aus."""
+        task = tasks.get(session, task_id)
+        if task.status in {TaskStatus.SUCCEEDED, TaskStatus.FAILED, TaskStatus.CANCELLED}:
+            raise ConflictError("Für abgeschlossene Aufgaben werden keine Prüfungen mehr ausgeführt.")
+        project = session.get(Project, task.project_id) if task.project_id else None
+        if project is None:
+            raise ConflictError("Die Aufgabe ist keinem Projekt zugeordnet – es gibt keine Prüfbefehle.")
+        if not project.check_commands:
+            raise ConflictError(f"Projekt „{project.name}“ hat keine Prüfbefehle.")
+        active = session.scalar(
+            select(Run.id).where(Run.task_id == task.id, Run.status.in_(ACTIVE_RUN_STATES))
+        )
+        if active is not None:
+            raise ConflictError("Prüfungen erst nach Ende des laufenden Agentenlaufs.")
+
+        existing = {c.name: c for c in task.checks}
+        prepared: list[tuple[int, dict[str, Any]]] = []
+        for definition in project.check_commands:
+            check = existing.get(definition["name"])
+            if check is None:
+                check = QualityCheck(
+                    task_id=task.id, name=definition["name"], kind=CheckKind(definition["kind"])
+                )
+                session.add(check)
+            check.kind = CheckKind(definition["kind"])
+            check.required = bool(definition.get("required", True))
+            check.status = CheckStatus.PENDING
+            check.details = "Wird vom System ausgeführt …"
+            check.reported_by_kind = ActorKind.SYSTEM
+            check.reported_by_id = None
+            check.completed_at = None
+            session.flush()
+            prepared.append((check.id, definition))
+        events.record(
+            session,
+            "checks.started",
+            actor_kind=ActorKind.USER,
+            task_id=task.id,
+            data={"checks": [d["name"] for _, d in prepared], "project_id": project.id},
+        )
+        session.commit()
+
+        wt = worktrees.active(session, task.id)
+        # Prüfungen dort, wo geändert wurde
+        check_dir = worktrees.workdir(wt) if wt is not None else project.path
+        thread = threading.Thread(
+            target=self._execute_checks,
+            args=(task.id, check_dir, prepared),
+            name=f"aicc-checks-{task.id[:8]}",
+            daemon=True,
+        )
+        thread.start()
+        with self._lock:
+            self._threads[f"checks-{task.id}-{time.monotonic()}"] = thread
+        ids = [cid for cid, _ in prepared]
+        return list(
+            session.scalars(select(QualityCheck).where(QualityCheck.id.in_(ids)).order_by(QualityCheck.id))
+        )
+
+    def read_log(self, run: Run, tail: int = 500) -> tuple[list[str], int]:
+        if not run.log_path or not os.path.isfile(run.log_path):
+            return [], 0
+        with open(run.log_path, encoding="utf-8", errors="replace") as fh:
+            lines = fh.read().splitlines()
+        return lines[-tail:], len(lines)
+
+    def recover_on_startup(self, session: Session) -> int:
+        """Offene Läufe aus einem früheren Backend-Prozess als unterbrochen kennzeichnen."""
+        count = 0
+        for run in session.scalars(select(Run).where(Run.status.in_(ACTIVE_RUN_STATES))):
+            run.status = RunStatus.INTERRUPTED
+            run.ended_at = utcnow()
+            run.error = (
+                "Backend wurde während des Laufs beendet – Ergebnis unbekannt. "
+                f"Falls der Prozess (PID {run.pid}) noch läuft, bitte manuell prüfen."
+                if run.pid
+                else "Backend wurde vor dem Prozessstart beendet."
+            )
+            task = session.get(Task, run.task_id)
+            if task is not None and task.status is TaskStatus.IN_PROGRESS:
+                tasks.apply_status(
+                    session,
+                    task,
+                    TaskStatus.BLOCKED,
+                    "Lauf durch Neustart unterbrochen – Ergebnis unbekannt",
+                    ActorKind.SYSTEM,
+                )
+            events.record(
+                session,
+                "run.interrupted",
+                actor_kind=ActorKind.SYSTEM,
+                task_id=run.task_id,
+                agent_id=run.agent_id,
+                data={"run_id": run.id, "pid": run.pid},
+            )
+            count += 1
+        for check in session.scalars(
+            select(QualityCheck).where(
+                QualityCheck.status == CheckStatus.PENDING, QualityCheck.reported_by_kind == ActorKind.SYSTEM
+            )
+        ):
+            check.status = CheckStatus.ERROR
+            check.details = "Prüfung durch Neustart unterbrochen – bitte erneut ausführen."
+            check.completed_at = utcnow()
+        session.commit()
+        return count
+
+    def shutdown(self, timeout: float = 15.0) -> None:
+        with self._lock:
+            for event in self._cancel.values():
+                event.set()
+            threads = list(self._threads.values())
+        for t in threads:
+            t.join(timeout=timeout)
+
+    def active_count(self) -> int:
+        """Anzahl laufender Läufe und Prüfungen."""
+        with self._lock:
+            return sum(1 for t in self._threads.values() if t.is_alive())
+
+    def wait_idle(self, timeout: float = 30.0) -> bool:
+        """Für Tests: wartet, bis alle Hintergrund-Threads beendet sind."""
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            with self._lock:
+                alive = [t for t in self._threads.values() if t.is_alive()]
+            if not alive:
+                return True
+            time.sleep(0.05)
+        return False
+
+    # ------------------------------------------------------------------ intern
+    @staticmethod
+    def _agent_problems(agent: Agent) -> list[str]:
+        problems: list[str] = []
+        if not agent.enabled:
+            problems.append(f"Agent „{agent.name}“ ist deaktiviert.")
+        info = registry.get_type(agent.adapter_type)
+        impl = registry.implementation(agent.adapter_type)
+        if info is None or not info.implemented or impl is None:
+            problems.append(f"Für Agent „{agent.name}“ ist kein ausführbarer Adapter implementiert.")
+            return problems
+        needed = impl.required_permission
+        if needed and needed not in agent.permissions:
+            problems.append(f"Agent „{agent.name}“ fehlt die Berechtigung {needed} (Programme ausführen).")
+        return problems
+
+    @staticmethod
+    def _context_messages(session: Session, task_id: str, agent_id: str) -> list[str]:
+        """Nur Nachrichten an diesen Agenten oder das Team – keine kompletten Verläufe."""
+        rows = session.scalars(
+            select(Message)
+            .where(Message.task_id == task_id)
+            .where(
+                (Message.recipient_kind == RecipientKind.TEAM)
+                | ((Message.recipient_kind == RecipientKind.AGENT) & (Message.recipient_agent_id == agent_id))
+            )
+            .order_by(Message.created_at, Message.id)
+        )
+        return [f"[{m.sender_kind.value}/{m.message_type.value}] {m.content}" for m in rows]
+
+    def _session(self) -> Session:
+        return self._factory()
+
+    def _execute_run(
+        self,
+        run_id: str,
+        spec: ProcessSpec,
+        cancel: threading.Event,
+        parser: OutputParser | None = None,
+    ) -> None:
+        try:
+            with self._slots:
+                if cancel.is_set():
+                    outcome = ProcessOutcome(None, False, True, 0, 0, "", error=None)
+                else:
+                    outcome = self._run_with_streaming(run_id, spec, cancel, parser)
+            self._finalize_run(run_id, outcome)
+        except Exception:  # Der Lauf darf nie in einem unklaren Zustand hängen bleiben
+            log.exception("Lauf fehlgeschlagen", extra={"run_id": run_id})
+            self._finalize_run(
+                run_id,
+                ProcessOutcome(
+                    None, False, False, 0, 0, "", error="Interner Fehler des Runners – siehe Backend-Log."
+                ),
+            )
+        finally:
+            with self._lock:
+                self._cancel.pop(run_id, None)
+
+    def _execute_direct(
+        self, run_id: str, adapter: DirectAdapter | None, request: RunRequest, cancel: threading.Event
+    ) -> None:
+        try:
+            if adapter is None:
+                raise RuntimeError("Adapter fehlt")
+            gpu = self._gpu if adapter.uses_local_gpu else None
+            with self._slots:
+                if gpu is not None:
+                    self._note_waiting(run_id, gpu)
+                    gpu.acquire()
+                try:
+                    if cancel.is_set():
+                        outcome = ProcessOutcome(None, False, True, 0, 0, "", error=None)
+                    else:
+                        outcome = self._stream(
+                            run_id,
+                            lambda on_line, _on_start: self._direct_work(adapter, request, cancel, on_line),
+                        )
+                finally:
+                    if gpu is not None:
+                        gpu.release()
+            self._finalize_run(run_id, outcome)
+        except Exception:
+            log.exception("Lauf fehlgeschlagen", extra={"run_id": run_id})
+            self._finalize_run(
+                run_id,
+                ProcessOutcome(
+                    None, False, False, 0, 0, "", error="Interner Fehler des Runners – siehe Backend-Log."
+                ),
+            )
+        finally:
+            with self._lock:
+                self._cancel.pop(run_id, None)
+
+    def _note_waiting(self, run_id: str, gpu: threading.BoundedSemaphore) -> None:
+        """Wartet ein Lauf auf die Grafikkarte, wird das sichtbar gemacht (statt still zu hängen)."""
+        if gpu.acquire(blocking=False):
+            gpu.release()
+            return
+        with self._session() as s:
+            run = s.get(Run, run_id)
+            if run is not None:
+                events.record(
+                    s,
+                    "run.waiting_gpu",
+                    actor_kind=ActorKind.SYSTEM,
+                    task_id=run.task_id,
+                    agent_id=run.agent_id,
+                    data={
+                        "run_id": run_id,
+                        "reason": "Grafikkarte belegt – Lauf wartet in der Warteschlange",
+                    },
+                )
+                s.commit()
+
+    def _direct_work(
+        self,
+        adapter: DirectAdapter,
+        request: RunRequest,
+        cancel: threading.Event,
+        on_line: Callable[[str], None],
+    ) -> ProcessOutcome:
+        lines = 0
+
+        def count(line: str) -> None:
+            nonlocal lines
+            lines += 1
+            on_line(line)
+
+        res = adapter.execute(request, on_line=count, cancel=cancel)
+        limit = self._settings.result_tail_chars
+        text = res.text
+        return ProcessOutcome(
+            exit_code=0 if res.ok else (1 if res.started else None),
+            timed_out=res.timed_out,
+            cancelled=res.cancelled,
+            duration_ms=res.duration_ms,
+            line_count=lines,
+            tail=text[-limit:],
+            error=res.error,
+            pid=None,
+            tail_truncated=len(text) > limit,
+            started=res.started,
+            usage=res.usage,
+        )
+
+    def _run_with_streaming(
+        self,
+        run_id: str,
+        spec: ProcessSpec,
+        cancel: threading.Event,
+        parser: OutputParser | None = None,
+    ) -> ProcessOutcome:
+        def work(on_line: Callable[[str], None], on_start: Callable[[int], None]) -> ProcessOutcome:
+            def sink(raw: str) -> None:
+                if parser is None:
+                    on_line(raw)
+                    return
+                for line in parser.feed(raw):
+                    on_line(line)
+
+            outcome = run_process(
+                spec,
+                on_line=sink,
+                on_start=on_start,
+                cancel=cancel,
+                tail_chars=self._settings.result_tail_chars,
+            )
+            if parser is not None:
+                parser.finish(outcome)
+            return outcome
+
+        return self._stream(run_id, work)
+
+    def _stream(
+        self,
+        run_id: str,
+        work: Callable[[Callable[[str], None], Callable[[int], None]], ProcessOutcome],
+    ) -> ProcessOutcome:
+        self._runs_dir.mkdir(parents=True, exist_ok=True)
+        log_path = self._runs_dir / f"{run_id}.log"
+        with self._session() as session:
+            run = _require(session.get(Run, run_id), "Lauf")
+            run.status = RunStatus.RUNNING
+            run.started_at = utcnow()
+            run.log_path = str(log_path.resolve())
+            task_id, agent_id = run.task_id, run.agent_id
+            events.record(
+                session,
+                "run.started",
+                actor_kind=ActorKind.SYSTEM,
+                task_id=task_id,
+                agent_id=agent_id,
+                data={"run_id": run_id},
+            )
+            session.commit()
+
+        buffer: list[str] = []
+        streamed = 0
+        last_flush = time.monotonic()
+        buffer_lock = threading.Lock()
+
+        def flush(force: bool = False) -> None:
+            nonlocal buffer, last_flush, streamed
+            with buffer_lock:
+                if not buffer or (
+                    not force
+                    and time.monotonic() - last_flush < _OUTPUT_FLUSH_SECONDS
+                    and len(buffer) < _OUTPUT_BATCH_LINES
+                ):
+                    return
+                lines, buffer = buffer, []
+                last_flush = time.monotonic()
+            if streamed >= _MAX_STREAMED_LINES:
+                return
+            lines = lines[: _MAX_STREAMED_LINES - streamed]
+            streamed += len(lines)
+            with self._session() as s:
+                events.record(
+                    s,
+                    "run.output",
+                    actor_kind=ActorKind.AGENT,
+                    actor_id=agent_id,
+                    task_id=task_id,
+                    agent_id=agent_id,
+                    data={"run_id": run_id, "lines": lines, "capped": streamed >= _MAX_STREAMED_LINES},
+                )
+                s.commit()
+
+        with open(log_path, "w", encoding="utf-8") as logfile:
+
+            def on_line(line: str) -> None:
+                logfile.write(line + "\n")
+                logfile.flush()
+                with buffer_lock:
+                    buffer.append(line)
+                flush()
+
+            def on_start(pid: int) -> None:
+                with self._session() as s:
+                    r = _require(s.get(Run, run_id), "Lauf")
+                    r.pid = pid
+                    s.commit()
+
+            outcome = work(on_line, on_start)
+        flush(force=True)
+        return outcome
+
+    def _finalize_run(self, run_id: str, outcome: ProcessOutcome) -> None:
+        for attempt in range(3):
+            try:
+                with self._session() as session:
+                    self._apply_outcome(session, run_id, outcome)
+                return
+            except Exception:
+                log.exception(
+                    "Abschluss des Laufs fehlgeschlagen", extra={"run_id": run_id, "attempt": attempt}
+                )
+                time.sleep(0.2)
+
+    def _apply_outcome(self, session: Session, run_id: str, outcome: ProcessOutcome) -> None:
+        run = _require(session.get(Run, run_id), "Lauf")
+        task = _require(session.get(Task, run.task_id), "Aufgabe")
+        agent = _require(session.get(Agent, run.agent_id), "Agent")
+
+        if outcome.cancelled:
+            run.status = RunStatus.CANCELLED
+        elif outcome.timed_out:
+            run.status = RunStatus.TIMED_OUT
+        elif outcome.error is not None or outcome.exit_code != 0:
+            run.status = RunStatus.FAILED
+        else:
+            run.status = RunStatus.SUCCEEDED
+        run.exit_code = outcome.exit_code
+        run.error = outcome.error or (
+            f"Zeitlimit überschritten ({outcome.duration_ms // 1000} s)" if outcome.timed_out else None
+        )
+        run.output_lines = outcome.line_count
+        run.ended_at = utcnow()
+        if run.started_at is None:
+            run.started_at = run.ended_at
+
+        # Ergebnis = tatsächliche Ausgabe (Ende), nie erfunden.
+        result_text = outcome.tail
+        if outcome.tail_truncated:
+            result_text = f"[gekürzt – vollständiges Protokoll: {run.log_path}]\n{result_text}"
+        if result_text.strip() and run.status in {RunStatus.SUCCEEDED, RunStatus.FAILED, RunStatus.TIMED_OUT}:
+            task.result = result_text
+            messages.record_agent_message(
+                session,
+                task_id=task.id,
+                sender_agent_id=agent.id,
+                recipient_kind=RecipientKind.ORCHESTRATOR,
+                recipient_agent_id=None,
+                message_type=MessageType.RESULT,
+                content=result_text,
+                artifacts=[run.log_path] if run.log_path else [],
+                commit=False,
+            )
+
+        adapter = None
+        try:
+            adapter = registry.instantiate(agent.adapter_type, agent.config)
+        except (LookupError, AdapterConfigError):
+            adapter = None
+        if outcome.usage is not None:
+            report = outcome.usage
+        elif adapter is not None and not isinstance(adapter, DirectAdapter):
+            report = adapter.usage(outcome.tail)
+        else:
+            report = None
+        usage.record_usage(
+            session,
+            agent_id=agent.id,
+            task_id=task.id,
+            source=f"run:{agent.adapter_type}",
+            model=report.model if report else agent.model,
+            input_tokens=report.input_tokens if report else Measured.unavailable(),
+            output_tokens=report.output_tokens if report else Measured.unavailable(),
+            cost=report.cost if report else Measured.unavailable(),
+            currency=report.currency if report else None,
+            duration_ms=Measured(outcome.duration_ms, MeasurementQuality.MEASURED)
+            if outcome.pid is not None or outcome.started
+            else Measured.unavailable(),
+            commit=False,
+        )
+
+        if task.status is TaskStatus.IN_PROGRESS:
+            if run.status is RunStatus.SUCCEEDED:
+                tasks.apply_status(
+                    session,
+                    task,
+                    TaskStatus.IN_REVIEW,
+                    "Lauf erfolgreich beendet (Exitcode 0) – Qualitätsprüfung erforderlich",
+                    ActorKind.SYSTEM,
+                )
+            elif run.status is RunStatus.CANCELLED:
+                tasks.apply_status(
+                    session, task, TaskStatus.WAITING, "Lauf vom Benutzer abgebrochen", ActorKind.SYSTEM
+                )
+            else:
+                tasks.apply_status(
+                    session,
+                    task,
+                    TaskStatus.BLOCKED,
+                    f"Lauf {run.status.value}: {run.error or f'Exitcode {run.exit_code}'}",
+                    ActorKind.SYSTEM,
+                )
+
+        # Startete der Prozess gar nicht (z. B. Programm fehlt), ist der Agent nicht einsatzbereit.
+        never_started = outcome.pid is None and not outcome.started
+        agent.status = (
+            AgentStatus.ERROR if never_started and run.status is RunStatus.FAILED else AgentStatus.READY
+        )
+        agent.status_reason = (
+            "Bereit"
+            if agent.status is AgentStatus.READY
+            else (outcome.error or "Letzter Lauf fehlgeschlagen")
+        )
+        agent.last_activity_at = utcnow()
+        events.record(
+            session,
+            "run.finished",
+            actor_kind=ActorKind.SYSTEM,
+            task_id=task.id,
+            agent_id=agent.id,
+            data={
+                "run_id": run.id,
+                "status": run.status.value,
+                "exit_code": run.exit_code,
+                "duration_ms": outcome.duration_ms,
+                "lines": outcome.line_count,
+                "error": run.error,
+            },
+        )
+        session.commit()
+
+    def _execute_checks(self, task_id: str, cwd: str, prepared: list[tuple[int, dict[str, Any]]]) -> None:
+        for check_id, definition in prepared:
+            try:
+                with self._slots:
+                    outcome = run_process(
+                        ProcessSpec(
+                            argv=list(definition["command"]),
+                            cwd=cwd,
+                            timeout_seconds=int(definition.get("timeout_seconds", 900)),
+                        ),
+                        tail_chars=8000,
+                    )
+                self._store_check(check_id, definition, outcome)
+            except Exception:
+                log.exception("Prüfung fehlgeschlagen", extra={"check_id": check_id})
+                self._store_check(
+                    check_id,
+                    definition,
+                    ProcessOutcome(None, False, False, 0, 0, "", error="Interner Fehler des Runners."),
+                )
+
+    def _store_check(self, check_id: int, definition: dict[str, Any], outcome: ProcessOutcome) -> None:
+        with self._session() as session:
+            check = session.get(QualityCheck, check_id)
+            if check is None:
+                return
+            if outcome.error is not None or outcome.timed_out:
+                status = CheckStatus.ERROR
+            else:
+                status = CheckStatus.PASSED if outcome.exit_code == 0 else CheckStatus.FAILED
+            header = (
+                f"$ {' '.join(definition['command'])}\n"
+                f"Exitcode: {outcome.exit_code} · Dauer: {outcome.duration_ms} ms"
+            )
+            if outcome.error:
+                header += f"\nFehler: {outcome.error}"
+            if outcome.timed_out:
+                header += "\nZeitlimit überschritten"
+            if outcome.tail_truncated:
+                header += "\n(Ausgabe gekürzt auf das Ende)"
+            check.status = status
+            check.details = f"{header}\n\n{outcome.tail}".strip()
+            check.reported_by_kind = ActorKind.SYSTEM
+            check.completed_at = utcnow()
+            events.record(
+                session,
+                "check.reported",
+                actor_kind=ActorKind.SYSTEM,
+                task_id=check.task_id,
+                data={
+                    "check_id": check.id,
+                    "name": check.name,
+                    "from": "pending",
+                    "to": status.value,
+                    "exit_code": outcome.exit_code,
+                },
+            )
+            session.commit()
+
+
+T = TypeVar("T")
+
+
+def _require(value: T | None, what: str) -> T:
+    """Explizite Prüfung statt assert (asserts entfallen mit python -O)."""
+    if value is None:
+        raise RuntimeError(f"{what} nicht gefunden – Datenbestand inkonsistent.")
+    return value
+
+
+def _display_command(argv: list[str], stdin: str | None) -> list[str]:
+    """Befehl für die Anzeige; ein als Argument übergebener Prompt wird gekürzt."""
+    shown = [a if len(a) <= 200 else a[:200] + " …" for a in argv]
+    if stdin is not None:
+        shown.append("< Aufgabenbeschreibung über stdin")
+    return shown

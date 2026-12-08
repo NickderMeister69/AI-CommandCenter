@@ -1,0 +1,22 @@
+# Architekturentscheidungen (ADR)
+
+| Nr. | Titel | Status |
+|---|---|---|
+| [0001](0001-technologie-stack.md) | Technologie-Stack | angenommen |
+| [0002](0002-orchestrator-austauschbar.md) | Orchestrator als austauschbares Modul, Adaptermodell | angenommen |
+| [0003](0003-ereignisprotokoll.md) | Append-only-Ereignisprotokoll, Verteilung nach Commit | angenommen |
+| [0004](0004-ehrlichkeit-der-daten.md) | Ehrlichkeit der Daten: keine simulierten Agenten, Herkunft jedes Messwerts | angenommen |
+| [0005](0005-qualitaetsgate.md) | Risikobasiertes Qualitätsgate im Domänenkern | angenommen |
+| [0006](0006-lokaler-betrieb-sicherheit.md) | Lokaler Betrieb, Loopback-Bindung, Secret-Guard | angenommen |
+| [0007](0007-agent-kommunikation-ueber-orchestrator.md) | Agentenkommunikation über den Orchestrator (Mailbox, später MCP) | vorgeschlagen |
+| [0008](0008-frontend.md) | Frontend-Aufbau (Vite, React, Live-Revision statt Store) | angenommen |
+| [0009](0009-ausfuehrungsschicht.md) | Ausführungsschicht (Runner), CLI-Adapter, API-Schutz | angenommen |
+| [0010](0010-claude-code-beobachtung.md) | Live-Beobachtung normal gestarteter Claude-Code-Sitzungen (Hooks, zwei Konten) | angenommen |
+| [0011](0011-claude-code-konten-und-verbrauch.md) | Claude-Code-Konten, Kontowechsel per Klick, Tokenverbrauch über OpenTelemetry | angenommen |
+| [0012](0012-lokale-modelle-ollama.md) | Lokale Modelle (Ollama) als Agenten, direkter Adapter, GPU-Warteschlange | angenommen |
+| [0013](0013-claude-code-als-orchestrator-mcp.md) | Claude Code steuert Agenten über den MCP-Server des Command Centers | angenommen |
+| [0014](0014-claude-code-adapter.md) | Claude Code als ausführender Agent (Print-Modus, Ereignisstrom, Rechte → Werkzeuge) | angenommen |
+| [0015](0015-worktrees-und-freigaben.md) | Git-Worktree je schreibender Aufgabe, Freigaben für Übernehmen/Verwerfen | angenommen |
+| [0016](0016-desktop-app.md) | Desktop-Start als .exe mit Autostart und fester Monitorwahl (links) | angenommen |
+
+Vorlage: Kontext · Entscheidung · Alternativen · Konsequenzen.
