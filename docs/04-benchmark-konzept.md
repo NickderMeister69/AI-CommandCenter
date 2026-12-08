@@ -65,7 +65,7 @@ Alle Fixtures sind synthetisch – keine Firmen- oder Kundendaten.
 ## 6. Umsetzung
 
 Stand 2026-12-08: erster Schnitt umgesetzt (ADR 0017) – Text-Aufgaben mit Lösungsschlüssel (`expect`/`forbid`) und
-Musterantwort (`reference.md`), Schwellen 0,8 (Aufstieg) / 0,5 (Sperre) / 3 von 10 (Abstufung).
+Musterantwort (`reference.md`), Schwellen 0,8 (Aufstieg) / 0,5 (Sperre) / 3 von 10 (Abstufung), Korrekturquote > 30 % ab 5 Aufgaben (Abstufung, ADR 0020).
 Nachtrag: Code-Aufgaben mit versteckten pytest-Tests (`check: tests`) und Mutationstests (`check: mutants`);
 ruff/mypy, Diff-Größe und Laufzeitmessung sind noch nicht Teil der Bewertung.
 

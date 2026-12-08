@@ -21,5 +21,6 @@
 | [0017](0017-benchmark-und-freigabestufen.md) | Benchmark und Freigabestufen je Agent × Kategorie | angenommen |
 | [0018](0018-orchestrator-policy.md) | Orchestrator-Policy: selbst erledigen, delegieren, zerlegen oder Rückfrage | angenommen |
 | [0019](0019-agent-zu-agent-kommunikation.md) | Agent-zu-Agent-Kommunikation über Marker im gemeinsamen Aufgabenbereich | angenommen |
+| [0020](0020-korrekturquote-als-stufenkriterium.md) | Korrekturquote als Kriterium der Freigabestufe | angenommen |
 
 Vorlage: Kontext · Entscheidung · Alternativen · Konsequenzen.

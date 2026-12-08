@@ -19,9 +19,9 @@ from aicc.services import benchmark
 
 Complexity = Literal["simple", "normal", "complex"]
 
-# Startwerte; Änderung nur mit neuer ADR.
-MAX_CORRECTION_RATE = 0.3  # mehr Nacharbeit als das → nicht delegieren …
-MIN_CORRECTION_SAMPLE = 5  # … aber erst ab so vielen abgeschlossenen echten Aufgaben
+# Schwellen der Korrekturquote stehen in benchmark (gelten für Stufe und Empfehlung gleich).
+MAX_CORRECTION_RATE = benchmark.MAX_CORRECTION_RATE
+MIN_CORRECTION_SAMPLE = benchmark.MIN_CORRECTION_SAMPLE
 _ORDER = [ReleaseLevel.LOCKED, ReleaseLevel.ASSISTED, ReleaseLevel.REVIEW, ReleaseLevel.AUTONOMOUS]
 _UNAVAILABLE = {AgentStatus.PAUSED, AgentStatus.STOPPED}
 

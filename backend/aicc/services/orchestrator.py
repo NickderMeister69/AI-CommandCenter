@@ -204,6 +204,9 @@ def review(session: Session, *, task_id: str, accepted: bool, notes: str) -> tup
         session.rollback()
         reasons = [exc.message, *exc.details]
         task = tasks.get(session, task_id)
+    if task.status is TaskStatus.SUCCEEDED and task.responsible_agent_id:
+        # Korrekturquote fließt sofort in die Stufe ein, nicht erst beim nächsten Benchmark.
+        benchmark.refresh_level(session, task.responsible_agent_id, task.category)
     return task, reasons
 
 

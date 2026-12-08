@@ -10,7 +10,8 @@ Freigabestufen (Schwellen siehe Konstanten unten):
 - Aufstieg auf `eigenständig mit Review`, wenn die untere Wilson-Grenze (95 %) ≥ PROMOTE_LOWER ist.
 - Sperre, wenn die obere Wilson-Grenze < LOCK_UPPER ist (nachweislich ungeeignet).
 - Abstufung um eine Stufe, wenn von den letzten DEMOTE_WINDOW echten Aufgaben der Kategorie mindestens
-  DEMOTE_FAILURES gescheitert sind.
+  DEMOTE_FAILURES gescheitert sind oder die Korrekturquote (abgelehnte Reviews) über MAX_CORRECTION_RATE
+  liegt (ab MIN_CORRECTION_SAMPLE abgeschlossenen echten Aufgaben).
 - `eigenständig` vergibt nur der Benutzer. Jede Änderung wird als Ereignis mit Begründung protokolliert.
 """
 
@@ -66,6 +67,8 @@ PROMOTE_LOWER = 0.8
 LOCK_UPPER = 0.5
 DEMOTE_WINDOW = 10
 DEMOTE_FAILURES = 3
+MAX_CORRECTION_RATE = 0.3  # mehr Nacharbeit als das → eine Stufe tiefer …
+MIN_CORRECTION_SAMPLE = 5  # … aber erst ab so vielen abgeschlossenen echten Aufgaben
 MAX_REPEAT = 20
 CHECK_NAME = "Benchmark-Schlüssel"
 DEFAULT_ASSISTED = frozenset({TaskCategory.RESEARCH, TaskCategory.LOG_ANALYSIS, TaskCategory.DOCUMENTATION})
@@ -567,9 +570,15 @@ def refresh_level(session: Session, agent_id: str, category: TaskCategory) -> Re
         reason = f"Startwert (Benchmark {k}/{n})" if n else "Startwert laut Konzept"
 
     failed, window = _real_failures(session, agent_id, category)
-    if failed >= DEMOTE_FAILURES and level is not ReleaseLevel.LOCKED:
+    corrected, finished = corrections(session, agent_id, category)
+    causes = []
+    if failed >= DEMOTE_FAILURES:
+        causes.append(f"{failed} von {window} echten Aufgaben gescheitert")
+    if finished >= MIN_CORRECTION_SAMPLE and corrected / finished > MAX_CORRECTION_RATE:
+        causes.append(f"Korrekturquote {corrected}/{finished} über {MAX_CORRECTION_RATE:.0%}")
+    if causes and level is not ReleaseLevel.LOCKED:
         level, source = _step_down(level), LevelSource.PERFORMANCE
-        reason = f"{failed} von {window} echten Aufgaben gescheitert – um eine Stufe herabgesetzt"
+        reason = f"{', '.join(causes)} – um eine Stufe herabgesetzt"
 
     previous = row.level if row else default_level(category)
     if row is None and source is LevelSource.DEFAULT:

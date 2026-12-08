@@ -86,24 +86,22 @@ def test_local_models_share_one_parallel_slot(client: TestClient, fake: FakeOlla
     assert r["decision"] == "decompose" and r["parallel"] == 1  # eine GPU
 
 
-def test_high_correction_rate_blocks_delegation(client: TestClient, fake: FakeOllama, session: Any) -> None:
-    from aicc.models import Event
+def _finished_tasks(session: Any, agent_id: str, total: int, rejected: int) -> None:
+    """Echte, abgeschlossene Aufgaben; die ersten `rejected` hatten ein abgelehntes Review."""
+    from aicc.domain.enums import CheckKind
+    from aicc.models import Event, QualityCheck
 
-    agent = _agent(client, fake)
-    for i in range(5):
+    for i in range(total):
         task = Task(
             title="echt",
             category=TaskCategory.RESEARCH,
             created_by_kind="orchestrator",
             status=TaskStatus.SUCCEEDED,
-            responsible_agent_id=agent["id"],
+            responsible_agent_id=agent_id,
         )
         session.add(task)
         session.flush()
-        if i < 2:  # 2 von 5 erst nach abgelehntem Review fertig = 40 %
-            from aicc.domain.enums import CheckKind
-            from aicc.models import QualityCheck
-
+        if i < rejected:
             check = QualityCheck(task_id=task.id, name="Review", kind=CheckKind.REVIEW, required=True)
             session.add(check)
             session.flush()
@@ -116,8 +114,28 @@ def test_high_correction_rate_blocks_delegation(client: TestClient, fake: FakeOl
                 )
             )
     session.commit()
+
+
+def test_high_correction_rate_blocks_delegation(client: TestClient, fake: FakeOllama, session: Any) -> None:
+    agent = _agent(client, fake)
+    _finished_tasks(session, agent["id"], total=5, rejected=2)  # 40 %
     r = policy.recommend(session, category=TaskCategory.RESEARCH)
     assert r["decision"] == "self" and "Korrekturquote 2/5" in r["candidates"][0]["blockers"][0]
+
+
+def test_high_correction_rate_lowers_the_level(client: TestClient, fake: FakeOllama, session: Any) -> None:
+    from aicc.domain.enums import LevelSource, ReleaseLevel
+
+    agent = _agent(client, fake)
+    _bench(session, agent["id"], TaskCategory.RESEARCH, 16)
+    assert benchmark.level_of(session, agent["id"], TaskCategory.RESEARCH) is ReleaseLevel.REVIEW
+    _finished_tasks(session, agent["id"], total=5, rejected=1)  # 20 % – noch in Ordnung
+    assert benchmark.refresh_level(session, agent["id"], TaskCategory.RESEARCH) is ReleaseLevel.REVIEW
+    _finished_tasks(session, agent["id"], total=5, rejected=4)  # zusammen 5/10 = 50 %
+    assert benchmark.refresh_level(session, agent["id"], TaskCategory.RESEARCH) is ReleaseLevel.ASSISTED
+    row = benchmark.level_row(session, agent["id"], TaskCategory.RESEARCH)
+    assert row is not None and row.source is LevelSource.PERFORMANCE
+    assert "Korrekturquote 5/10" in row.reason
 
 
 def test_route_via_api_and_mcp(client: TestClient, fake: FakeOllama) -> None:
