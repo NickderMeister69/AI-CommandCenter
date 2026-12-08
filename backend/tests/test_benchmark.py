@@ -405,3 +405,38 @@ def test_promotion_lock_and_demotion(client: TestClient, fake: FakeOllama, sessi
     cat = other
     add_runs(0, 10)
     assert benchmark.refresh_level(session, agent["id"], other) is ReleaseLevel.LOCKED
+
+
+def test_correction_rate_counts_rejected_reviews_of_real_tasks(
+    client: TestClient, fake: FakeOllama, session: Any
+) -> None:
+    from aicc.domain.enums import TaskStatus
+    from aicc.models import Task, utcnow
+    from aicc.services import orchestrator
+
+    agent = _agent(client, fake)
+
+    def finished_task(rejections: int) -> None:
+        task = Task(
+            title="echt",
+            category=TaskCategory.RESEARCH,
+            created_by_kind="orchestrator",
+            status=TaskStatus.IN_REVIEW,
+            responsible_agent_id=agent["id"],
+        )
+        session.add(task)
+        session.commit()
+        for _ in range(rejections):
+            orchestrator.review(session, task_id=task.id, accepted=False, notes="Quelle fehlt")
+            task.status = TaskStatus.IN_REVIEW  # Nacharbeit erledigt, erneut zur Prüfung
+            session.commit()
+        orchestrator.review(session, task_id=task.id, accepted=True, notes="passt")
+        task.status, task.completed_at = TaskStatus.SUCCEEDED, utcnow()
+        session.commit()
+
+    finished_task(0)
+    finished_task(2)
+    finished_task(0)
+    research = _profile(client, agent["id"], "research")
+    assert (research["corrected"], research["finished"]) == (1, 3)
+    assert _profile(client, agent["id"], "documentation")["finished"] == 0

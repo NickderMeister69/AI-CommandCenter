@@ -15,6 +15,7 @@ function Cell({ c }: { c: CategoryProfile }) {
     c.reason,
     c.runs ? `Benchmark ${c.passed}/${c.runs}, 95-%-Intervall ${pct(c.lower)} – ${pct(c.upper)}` : "Noch kein Benchmark",
     c.real_finished ? `Echte Aufgaben: ${c.real_failed} von ${c.real_finished} gescheitert` : null,
+    c.finished ? `Korrekturquote: ${c.corrected} von ${c.finished} erst nach abgelehntem Review fertig` : null,
   ]
     .filter(Boolean)
     .join("\n");
@@ -25,6 +26,11 @@ function Cell({ c }: { c: CategoryProfile }) {
         {c.runs ? `${c.passed}/${c.runs} · ab ${pct(c.lower)}` : "kein Lauf"}
         {c.source === "user" && " · manuell"}
       </div>
+      {c.finished > 0 && (
+        <div className="tnum text-xs text-slate-500">
+          Korrektur {c.corrected}/{c.finished}
+        </div>
+      )}
     </td>
   );
 }

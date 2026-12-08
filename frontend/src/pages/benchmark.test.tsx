@@ -7,13 +7,15 @@ import { Benchmark } from "./Benchmark";
 // Künstliche Testdaten im Format der Backend-API.
 const cat = (category: string, extra: object = {}) => ({
   category, passed: 0, runs: 0, lower: null, upper: null, level: "locked", source: "default",
-  reason: "Startwert laut Konzept", real_failed: 0, real_finished: 0, ...extra,
+  reason: "Startwert laut Konzept", real_failed: 0, real_finished: 0, corrected: 0, finished: 0, ...extra,
 });
 const profiles = [
   {
     agent_id: "a1", agent: "Qwen lokal", enabled: true,
     categories: [
-      cat("research", { level: "review", source: "benchmark", passed: 16, runs: 16, lower: 0.806, upper: 1 }),
+      cat("research", {
+        level: "review", source: "benchmark", passed: 16, runs: 16, lower: 0.806, upper: 1, corrected: 1, finished: 4,
+      }),
       cat("programming"),
     ],
   },
@@ -39,6 +41,7 @@ describe("Benchmark", () => {
     if (!table) throw new Error("Tabelle fehlt");
     expect(within(table).getByText("eigenständig mit Review")).toBeInTheDocument();
     expect(within(table).getByText("16/16 · ab 81 %")).toBeInTheDocument();
+    expect(within(table).getByText("Korrektur 1/4")).toBeInTheDocument();
     expect(within(table).getByText("gesperrt")).toBeInTheDocument();
     expect(await screen.findByText("nicht bestanden")).toBeInTheDocument();
     expect(screen.getByText("15 Minuten")).toBeInTheDocument();

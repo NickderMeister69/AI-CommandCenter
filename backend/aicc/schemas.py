@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -620,6 +620,14 @@ class DelegateRequest(BaseModel):
     reason: str = Field(default="Von Claude Code delegiert", min_length=3, max_length=2000)
     project: str | None = Field(default=None, max_length=200)
     start: bool = True
+
+
+class RouteRequest(BaseModel):
+    category: TaskCategory
+    risk_level: RiskLevel = RiskLevel.LOW
+    complexity: Literal["simple", "normal", "complex"] = "normal"
+    parts: int = Field(default=1, ge=1, le=20, description="Anzahl unabhängiger Teilaufgaben")
+    open_questions: list[str] = Field(default_factory=list, max_length=20)
 
 
 class OrchestratorMessageCreate(BaseModel):

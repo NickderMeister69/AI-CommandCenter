@@ -44,7 +44,17 @@ from aicc.domain.enums import (
     TaskStatus,
 )
 from aicc.domain.task_state import can_transition
-from aicc.models import Agent, AgentCategoryLevel, BenchmarkRun, Project, QualityCheck, Run, Task, utcnow
+from aicc.models import (
+    Agent,
+    AgentCategoryLevel,
+    BenchmarkRun,
+    Event,
+    Project,
+    QualityCheck,
+    Run,
+    Task,
+    utcnow,
+)
 from aicc.runner.manager import RunManager
 from aicc.schemas import AssignmentCreate, CheckReport, TaskCreate, TaskTransition
 from aicc.services import events, tasks
@@ -474,7 +484,7 @@ def _close_task(session: Session, task_id: str, passed: bool, outcome: dict[str,
 # --- Stufen ----------------------------------------
 
 
-def _stats(session: Session, agent_id: str, category: TaskCategory) -> tuple[int, int]:
+def stats(session: Session, agent_id: str, category: TaskCategory) -> tuple[int, int]:
     rows = session.scalars(
         select(BenchmarkRun.status).where(
             BenchmarkRun.agent_id == agent_id,
@@ -505,13 +515,44 @@ def _real_failures(session: Session, agent_id: str, category: TaskCategory) -> t
     return sum(1 for s in finished if s is TaskStatus.FAILED), len(finished)
 
 
+def corrections(session: Session, agent_id: str, category: TaskCategory) -> tuple[int, int]:
+    """Korrekturquote: abgeschlossene echte Aufgaben, bei denen mindestens ein Review abgelehnt wurde."""
+    finished = list(
+        session.scalars(
+            select(Task.id).where(
+                Task.responsible_agent_id == agent_id,
+                Task.category == category,
+                Task.status.in_([TaskStatus.SUCCEEDED, TaskStatus.FAILED]),
+                Task.id.not_in(select(BenchmarkRun.task_id)),
+            )
+        )
+    )
+    if not finished:
+        return 0, 0
+    review_checks = set(
+        session.scalars(
+            select(QualityCheck.id).where(
+                QualityCheck.task_id.in_(finished), QualityCheck.kind == CheckKind.REVIEW
+            )
+        )
+    )
+    rejected = {
+        e.task_id
+        for e in session.scalars(
+            select(Event).where(Event.type == "check.reported", Event.task_id.in_(finished))
+        )
+        if e.data.get("to") == CheckStatus.FAILED.value and e.data.get("check_id") in review_checks
+    }
+    return len(rejected), len(finished)
+
+
 def _step_down(level: ReleaseLevel) -> ReleaseLevel:
     return _ORDER[max(0, _ORDER.index(level) - 1)]
 
 
 def refresh_level(session: Session, agent_id: str, category: TaskCategory) -> ReleaseLevel:
     row = level_row(session, agent_id, category)
-    k, n = _stats(session, agent_id, category)
+    k, n = stats(session, agent_id, category)
     lower, upper = wilson(k, n)
     if row is not None and row.source is LevelSource.USER:
         level, source, reason = row.level, LevelSource.USER, row.reason
@@ -603,10 +644,11 @@ def profiles(session: Session) -> list[dict[str, Any]]:
     for agent in session.scalars(select(Agent).order_by(Agent.name)):
         cats = []
         for category in TaskCategory:
-            k, n = _stats(session, agent.id, category)
+            k, n = stats(session, agent.id, category)
             lower, upper = wilson(k, n)
             row = level_row(session, agent.id, category)
             failed, window = _real_failures(session, agent.id, category)
+            corrected, finished = corrections(session, agent.id, category)
             cats.append(
                 {
                     "category": category.value,
@@ -619,6 +661,8 @@ def profiles(session: Session) -> list[dict[str, Any]]:
                     "reason": row.reason if row else "Startwert laut Konzept",
                     "real_failed": failed,
                     "real_finished": window,
+                    "corrected": corrected,
+                    "finished": finished,
                 }
             )
         result.append(

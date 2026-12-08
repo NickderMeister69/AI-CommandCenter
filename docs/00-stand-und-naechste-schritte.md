@@ -12,7 +12,7 @@ Dieses Dokument ist der Einstiegspunkt: Was ist erledigt, was ist geprüft, was 
 |---|---|---|
 | Bestandsaufnahme | Projektordner, sichtbare Installationen, Grenzen der Untersuchung → `01-bestandsaufnahme.md` | ✅ |
 | Machbarkeit | Schnittstellen je Agent, verifiziert/Annahme/offen, Risiken → `02-machbarkeit.md` | Annahmen gekennzeichnet |
-| Architektur | System, Module, Datenmodell, Adapter, Kommunikation, Aufgaben, Rechte, Gate → `03-architektur.md` + ADR 0001–0016 | – |
+| Architektur | System, Module, Datenmodell, Adapter, Kommunikation, Aufgaben, Rechte, Gate → `03-architektur.md` + ADR 0001–0018 | – |
 | Benchmark-Konzept | Aufbau, Kategorien, Kennzahlen, Freigabestufen → `04-benchmark-konzept.md` | – |
 | Umsetzungsplan | Phasen mit Zielen, Tests, Abnahme, Risiken → `05-umsetzungsplan.md` | – |
 | Backend | Agenten, Aufgaben, Zuweisung mit Begründung, Zustandsautomat, Qualitätsgate, Prüfungen, Nachrichten, Ereignisse, WebSocket, Verbrauch mit Herkunft, Secret-Guard, Migrationen, JSON-Logs | ✅ 267 Tests, ruff, mypy strict – Linux, Python 3.10 + 3.12; Windows 11, Python 3.12 |
@@ -112,7 +112,9 @@ des Microsoft-Store-Pythons und läuft nach einem Fehler mit den übrigen Schrit
    Auswertung gegen Lösungsschlüssel, Wilson-Intervalle, Freigabestufen mit Ereignisprotokoll, Seite „Benchmark“,
    Delegations-Sperre für gesperrte Kategorien. Dazu 6 Code-Aufgaben (Programmierung, Debugging, Testentwicklung)
    mit versteckten Tests bzw. Mutanten, auch für Claude-Code-Agenten im eigenen Benchmark-Ordner.
-   Offen: Korrekturquote, Rubrik-Bewertung, Wiederholung bei Modellwechsel, Orchestrator-Policy über Delegation hinaus.
+   Korrekturquote je Agent und Kategorie (abgelehnte Reviews) wird angezeigt.
+   Offen: Korrekturquote als Stufen-Kriterium, Rubrik-Bewertung, Wiederholung bei Modellwechsel. Orchestrator-Policy als
+   Empfehlung (`route_task`, ADR 0018) umgesetzt; offen: Kosten/Laufzeit als Faktor.
 
 ## 5. Bekannte Einschränkungen
 

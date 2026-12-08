@@ -40,5 +40,8 @@ Bewertung getrennt nach Kategorien. Bisher gab es nur das Konzept; delegiert wur
   einem frischen Temp-Ordner außerhalb des Arbeitsordners; geschützte Dateien verändern heißt nicht bestanden.
   Restrisiko: Agenten mit Dateizugriff könnten die versteckten Tests im Repository finden; die Auswertung führt
   Agenten-Code ohne Sandbox aus (Zeitlimit, bereinigte Umgebung).
+- Nachtrag Korrekturquote: je Agent und Kategorie der Anteil abgeschlossener echter Aufgaben, bei denen mindestens
+  ein Review abgelehnt wurde (Ereignis `check.reported` → `failed` an einer Review-Prüfung). Wird angezeigt, beeinflusst
+  die Stufen aber noch nicht – eine Schwelle dafür braucht eine neue ADR.
 - Der Schlüsselabgleich belegt Schlüsselfakten, nicht Stil oder Vollständigkeit im Detail (Rubrik/Zweitbewertung offen).
 - Schwellen sind Startwerte; Änderung nur mit neuer ADR.

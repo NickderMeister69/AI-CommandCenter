@@ -18,5 +18,7 @@
 | [0014](0014-claude-code-adapter.md) | Claude Code als ausführender Agent (Print-Modus, Ereignisstrom, Rechte → Werkzeuge) | angenommen |
 | [0015](0015-worktrees-und-freigaben.md) | Git-Worktree je schreibender Aufgabe, Freigaben für Übernehmen/Verwerfen | angenommen |
 | [0016](0016-desktop-app.md) | Desktop-Start als .exe mit Autostart und fester Monitorwahl (links) | angenommen |
+| [0017](0017-benchmark-und-freigabestufen.md) | Benchmark und Freigabestufen je Agent × Kategorie | angenommen |
+| [0018](0018-orchestrator-policy.md) | Orchestrator-Policy: selbst erledigen, delegieren, zerlegen oder Rückfrage | angenommen |
 
 Vorlage: Kontext · Entscheidung · Alternativen · Konsequenzen.

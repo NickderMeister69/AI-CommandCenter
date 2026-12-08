@@ -460,6 +460,8 @@ export interface CategoryProfile {
   reason: string;
   real_failed: number;
   real_finished: number;
+  corrected: number;
+  finished: number;
 }
 
 export interface AgentProfile {

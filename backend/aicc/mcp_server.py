@@ -138,6 +138,33 @@ def build_server(backend: Backend | None = None) -> Any:
             ][:30],
         }
 
+    @server.tool(
+        description="Vor dem Verteilen aufrufen: empfiehlt nach gemessenen Daten decision=self (selbst "
+        "erledigen), delegate (an agent), decompose (in parts Teilaufgaben; parallel = wie viele "
+        "gleichzeitig sinnvoll) oder ask (erst Rückfrage). risk_level: low, medium, high, critical. "
+        "complexity: simple, normal, complex. open_questions: was vor Beginn unklar ist. "
+        "Abweichen nur mit Begründung."
+    )
+    async def route_task(
+        category: str,
+        risk_level: str = "low",
+        complexity: str = "normal",
+        parts: int = 1,
+        open_questions: list[str] | None = None,
+    ) -> dict[str, Any]:
+        result: dict[str, Any] = await call(
+            "POST",
+            "/api/orchestrator/route",
+            {
+                "category": category,
+                "risk_level": risk_level,
+                "complexity": complexity,
+                "parts": parts,
+                "open_questions": open_questions or [],
+            },
+        )
+        return result
+
     @server.tool(description="Installierte lokale Modelle (Ollama) mit Größe und Parametern.")
     async def list_local_models() -> dict[str, Any]:
         return {"models": await call("GET", "/api/adapters/ollama/models")}

@@ -150,5 +150,6 @@ Schreibende Anfragen brauchen den Header `X-AICC-Client` (Schutz vor fremden Web
 | POST | `/api/orchestrator/agents` | Claude Code legt einen lokalen Agenten an (nur Ollama, ohne Rechte) – Header `X-AICC-Orchestrator-Token` |
 | POST/GET | `/api/orchestrator/tasks` · `/api/orchestrator/tasks/{id}` | Aufgabe delegieren (zuweisen + Lauf) / kompakte Sicht |
 | POST | `/api/orchestrator/tasks/{id}/messages` · `/runs` · `/review` | Nachricht als Orchestrator, weiterer Lauf, Review über das Qualitätsgate |
+| POST | `/api/orchestrator/route` | Empfehlung der Orchestrator-Policy: selbst / delegieren / zerlegen / Rückfrage (ADR 0018) |
 | POST | `/api/orchestrator/tasks/{id}/approvals` | Claude Code fragt eine Freigabe an (entscheiden kann nur der Benutzer) |
 | WS | `/ws/events?after_id=` | Live-Ereignisse inkl. Nachladen |

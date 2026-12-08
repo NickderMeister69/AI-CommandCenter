@@ -43,7 +43,7 @@ Alle grün → committen und pushen. Eine rot → kein Commit; Fehler beheben.
 - Ordner `Claude outputs/` (Screenshots) nicht committen ohne Rückfrage – das Repository ist öffentlich.
 
 ## Agenten im Command Center (Delegation über die MCP-Werkzeuge `aicc`)
-Teilaufgaben passend zum Modell delegieren (`delegate_task` → `get_task` → `review_task`), Ergebnis immer selbst prüfen:
+Vor dem Verteilen `route_task` fragen (ADR 0018), dann `delegate_task` → `get_task` → `review_task`; Ergebnis immer selbst prüfen:
 - **Gemma 4B schnell** (gemma3:4b): Zusammenfassen, Umformulieren, Übersetzen, Commit-Nachrichten.
 - **Qwen3.5 9B lokal** (qwen3.5:9b): Dokumentation, kleinere Code-Änderungen, Analysen, Routine.
 - **Qwen lokal** (qwen3:8b): Log- und Fehlermeldungsanalyse.
@@ -59,8 +59,9 @@ MCP-Werkzeuge (ADR 0014) und kann selbst nicht weiterdelegieren.
 
 ## Offene Punkte laut Projektanweisung (Abgleich 08.12.2026)
 - Echte Agent-zu-Agent-Kommunikation (Rückfragen zwischen Agenten) – bisher nur sternförmig über den Orchestrator.
-- Benchmark: Text- und Code-Aufgaben (versteckte Tests, Mutanten) stehen (ADR 0017); offen ist die Korrekturquote.
-- Orchestrator-Policy (selbst erledigen / delegieren / zerlegen / Rückfrage) als Funktion des Systems.
+- Benchmark: Text- und Code-Aufgaben (versteckte Tests, Mutanten) und Korrekturquote stehen (ADR 0017); offen ist,
+  die Korrekturquote in die Stufen einfließen zu lassen.
+- Orchestrator-Policy: Empfehlung über `route_task` (ADR 0018); offen sind Kosten/Laufzeit als Faktor.
 
 ## Organisation
 Falls das Projekt dienstlich (petaFuel) genutzt wird: keine personenbezogenen oder vertraulichen Firmendaten,

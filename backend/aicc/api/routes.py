@@ -70,6 +70,7 @@ from aicc.schemas import (
     ProjectRead,
     ProjectUpdate,
     ReviewRequest,
+    RouteRequest,
     RunLog,
     RunRead,
     TaskCreate,
@@ -92,6 +93,7 @@ from aicc.services import (
     messages,
     observe,
     orchestrator,
+    policy,
     projects,
     tasks,
     telemetry,
@@ -820,6 +822,18 @@ def orchestrator_delegate(body: DelegateRequest, request: Request, session: Sess
     data = orchestrator.summary(session, task)
     data["run_id"] = run.id if run else None
     return data
+
+
+@orch.post("/route")
+def orchestrator_route(body: RouteRequest, session: SessionDep) -> dict[str, Any]:
+    return policy.recommend(
+        session,
+        category=body.category,
+        risk=body.risk_level,
+        complexity=body.complexity,
+        parts=body.parts,
+        open_questions=body.open_questions,
+    )
 
 
 @orch.get("/tasks/{task_id}")
