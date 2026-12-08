@@ -411,8 +411,8 @@ export function Agents() {
           </div>
         )}
         <p className="mt-3 text-xs text-slate-500">
-          Tokenverbrauch, Kosten, Erfolgs- und Korrekturquote je Kategorie erscheinen, sobald Adapter und Benchmark echte
-          Daten liefern. Läufe starten und abbrechen: in der jeweiligen Aufgabe.
+          Erfolgsquote und Freigabestufe je Kategorie: Seite <Link className="text-sky-300 hover:underline" to="/benchmark">Benchmark</Link>.
+          Läufe starten und abbrechen: in der jeweiligen Aufgabe.
         </p>
       </Card>
       <Card title="Agent registrieren">

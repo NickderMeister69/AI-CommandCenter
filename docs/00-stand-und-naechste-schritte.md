@@ -108,6 +108,10 @@ des Microsoft-Store-Pythons und läuft nach einem Fehler mit den übrigen Schrit
    - Desktop-App: Build, Autostart (unsichtbar, `--autostart`) und Tray-Symbol unter Windows geprüft.
    - Offen: Claude-Code-Adapter (Claude Code als Agent) und Worktree-Ablauf mit echtem Claude Code.
 4. **Phase 4 – Benchmark, automatische Prüfungen, Orchestrator-Policy.**
+   **Erster Schnitt erledigt (2026-12-08, ADR 0017):** 8 Text-Aufgaben (Log-Analyse, Recherche, Dokumentation),
+   Auswertung gegen Lösungsschlüssel, Wilson-Intervalle, Freigabestufen mit Ereignisprotokoll, Seite „Benchmark“,
+   Delegations-Sperre für gesperrte Kategorien. Offen: Code-Benchmarks mit versteckten Tests (Programmierung,
+   Debugging, Testentwicklung), Rubrik-Bewertung, Wiederholung bei Modellwechsel, Orchestrator-Policy über Delegation hinaus.
 
 ## 5. Bekannte Einschränkungen
 
@@ -116,7 +120,7 @@ des Microsoft-Store-Pythons und läuft nach einem Fehler mit den übrigen Schrit
   Benutzerkontos – feinere Grenzen folgen über die Permission-Mechanismen der Agenten-CLIs und Worktrees.
 - Der CLI-Adapter kann während eines Laufs keine Nachrichten empfangen und zeigt keine Tool-Aufrufe.
 - Fortschritt in Prozent liefert kein bekannter Agent → wird als „unbekannt“ angezeigt.
-- Bereiche Team Communication (eigene Seite), Workflow Builder, Discord, Memory, Security, Benchmark und
+- Bereiche Team Communication (eigene Seite), Workflow Builder, Discord, Memory, Security und
   Settings sind in der Navigation als „geplant“ markiert und noch nicht umgesetzt.
 - Die Secret-Erkennung ist heuristisch; `gitleaks` als zusätzlicher Schutz wird empfohlen.
 - Claude Code: Tokens und das angemeldete Konto kommen nur, wenn die Telemetrie je Konto eingerichtet ist;

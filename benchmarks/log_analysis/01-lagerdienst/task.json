@@ -1,0 +1,22 @@
+{
+  "title": "Ausfall des Lager-Dienstes analysieren",
+  "category": "log_analysis",
+  "difficulty": "normal",
+  "expect": [
+    {
+      "label": "Ursache: Speicherplatz voll",
+      "any": [
+        "no space left",
+        "speicherplatz",
+        "(platte|festplatte|datenträger|disk|laufwerk|speicher|verzeichnis)[^\\n]{0,30}(voll|full|erschöpft)",
+        "errno 28"
+      ]
+    },
+    {
+      "label": "Zeile 14",
+      "any": [
+        "(zeile|line|nr\\.?|L)[\\s:#.]*0*14\\b"
+      ]
+    }
+  ]
+}

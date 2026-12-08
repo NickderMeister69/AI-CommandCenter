@@ -87,7 +87,7 @@ frontend/           React + TypeScript + Tailwind (Vite)
 docs/               Stand, Bestandsaufnahme, Machbarkeit, Architektur, Benchmark, Umsetzungsplan, ADRs
 scripts/            Windows-Skripte für Einrichtung, Prüfung, Start, Git
 tools/inventory/    Read-only-Inventurskript
-benchmarks/         (Phase 4)
+benchmarks/         Benchmark-Aufgaben je Kategorie (Prompt, Lösungsschlüssel, Musterantwort)
 ```
 
 ## Dokumentation
@@ -117,6 +117,9 @@ Schreibende Anfragen brauchen den Header `X-AICC-Client` (Schutz vor fremden Web
 | POST | `/api/agents/{id}/enable` · `/disable` | Aktivieren/Deaktivieren |
 | DELETE | `/api/agents/{id}` | Agent löschen – nur ohne Verlauf (Aufgaben, Läufe, Nachrichten, Verbrauch); sonst 409, dann deaktivieren |
 | POST | `/api/agents/{id}/health` | Verbindung über den Adapter prüfen |
+| PUT/DELETE | `/api/agents/{id}/levels/{kategorie}` | Freigabestufe festlegen (mit Begründung) / Automatik wiederherstellen |
+| GET | `/api/benchmark/tasks` · `/api/benchmark/profiles` | Benchmark-Aufgaben · Stufen und Erfolgsquoten je Agent × Kategorie |
+| GET/POST | `/api/benchmark/runs` | Benchmark-Läufe auflisten / einreihen (Agent, Kategorie, Wiederholungen) |
 | GET/POST | `/api/projects` · GET/PATCH `/api/projects/{id}` | Projekte (Arbeitsordner, Prüfbefehle) |
 | GET/POST | `/api/tasks` | Aufgaben |
 | GET/PATCH | `/api/tasks/{id}` | Detail inkl. Zuweisungen und Prüfungen / Ändern (mit `expected_version`) |

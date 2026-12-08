@@ -52,12 +52,15 @@ Teilaufgaben passend zum Modell delegieren (`delegate_task` → `get_task` → `
 Lokale Modelle können keine Dateien lesen – den nötigen Kontext in die Aufgabe schreiben. Hardware: RTX 4060 (8 GB).
 Diese Rollen sind **vorläufig** (je ein Funktionstest, 08.12.2026): Laut Projektanweisung keine Delegation ohne
 nachgewiesene Kompetenz – komplexe Programmierung erst nach Benchmark (Phase 4) an andere Agenten geben.
+Durchgesetzt (ADR 0017): `delegate_task` lehnt gesperrte Kategorien ab; `status` zeigt je Agent die `freigaben`.
+Stufen und Erfolgsquoten: Seite „Benchmark“ bzw. `GET /api/benchmark/profiles`.
 Orchestrator ist die laufende Claude-Code-Sitzung (mit `aicc`-Werkzeugen); der Agent „Sonnet“ ist ein Arbeiter ohne
 MCP-Werkzeuge (ADR 0014) und kann selbst nicht weiterdelegieren.
 
 ## Offene Punkte laut Projektanweisung (Abgleich 08.12.2026)
 - Echte Agent-zu-Agent-Kommunikation (Rückfragen zwischen Agenten) – bisher nur sternförmig über den Orchestrator.
-- Leistungsprofile je Agent und Kategorie (Erfolgs-/Korrekturquote) und reproduzierbarer Benchmark.
+- Benchmark: erster Schnitt mit Text-Aufgaben steht (ADR 0017); offen sind Code-Benchmarks mit versteckten Tests
+  und die Korrekturquote.
 - Orchestrator-Policy (selbst erledigen / delegieren / zerlegen / Rückfrage) als Funktion des Systems.
 
 ## Organisation

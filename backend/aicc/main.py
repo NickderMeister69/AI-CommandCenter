@@ -22,7 +22,7 @@ from aicc.api.security import LocalOnlyMiddleware
 from aicc.config import Settings, get_settings
 from aicc.db import make_engine, make_session_factory, run_migrations
 from aicc.runner.manager import RunManager
-from aicc.services import agents, claude_accounts, observe
+from aicc.services import agents, benchmark, claude_accounts, observe
 from aicc.services.errors import ServiceError
 from aicc.services.events import EventHub, install_publish_hooks
 
@@ -49,6 +49,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     hub = EventHub()
     install_publish_hooks(session_factory, hub)
     runner = RunManager(session_factory, settings)
+    runner.after_run.append(lambda session: benchmark.advance(session, runner))
     hook_token = observe.load_or_create_token(settings.hook_token_file)
 
     @asynccontextmanager
@@ -60,6 +61,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             reset = agents.reset_runtime_status_on_startup(session)
             observe.mark_stale_sessions(session)
             observe.purge_old(session, settings.observe_retention_days)
+            benchmark.advance(session, runner)  # Warteschlange nach Neustart fortsetzen
         log.info(
             "Backend gestartet",
             extra={"version": __version__, "agents_reset": reset, "runs_interrupted": interrupted},

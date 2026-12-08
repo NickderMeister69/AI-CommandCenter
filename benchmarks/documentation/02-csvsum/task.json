@@ -1,0 +1,32 @@
+{
+  "title": "README für ein Kommandozeilenwerkzeug schreiben",
+  "category": "documentation",
+  "difficulty": "normal",
+  "expect": [
+    {
+      "label": "Option --column",
+      "any": [
+        "--column"
+      ]
+    },
+    {
+      "label": "Option --delimiter mit Standard Komma",
+      "any": [
+        "--delimiter[\\s\\S]{0,200}(komma|comma|`,`|\"?,\"?)"
+      ]
+    },
+    {
+      "label": "Rückgabecode 2",
+      "any": [
+        "(exit|rückgabe|return|status|exitcode)[\\s\\S]{0,80}\\b2\\b",
+        "\\b2\\b[\\s\\S]{0,80}(exit|rückgabe|return|status)"
+      ]
+    },
+    {
+      "label": "Aufrufbeispiel",
+      "any": [
+        "```[\\s\\S]*csvsum[\\s\\S]*--column[\\s\\S]*```"
+      ]
+    }
+  ]
+}

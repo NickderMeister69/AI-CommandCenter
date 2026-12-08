@@ -436,3 +436,50 @@ export interface ClaudeAccounts {
   claude_available: boolean;
   can_switch: boolean;
 }
+
+export type ReleaseLevel = "locked" | "assisted" | "review" | "autonomous";
+export type LevelSource = "default" | "benchmark" | "performance" | "user";
+
+export interface BenchmarkTask {
+  id: string;
+  title: string;
+  category: TaskCategory;
+  difficulty: string;
+  checks: number;
+}
+
+export interface CategoryProfile {
+  category: TaskCategory;
+  passed: number;
+  runs: number;
+  lower: number | null;
+  upper: number | null;
+  level: ReleaseLevel;
+  source: LevelSource;
+  reason: string;
+  real_failed: number;
+  real_finished: number;
+}
+
+export interface AgentProfile {
+  agent_id: string;
+  agent: string;
+  enabled: boolean;
+  categories: CategoryProfile[];
+}
+
+export interface BenchmarkRun {
+  id: string;
+  benchmark_id: string;
+  category: TaskCategory;
+  agent_id: string;
+  agent: string;
+  task_id: string;
+  status: "pending" | "passed" | "failed";
+  score: number | null;
+  missing: string[];
+  forbidden: string[];
+  run_status: string | null;
+  duration_ms: number | null;
+  created_at: string;
+}

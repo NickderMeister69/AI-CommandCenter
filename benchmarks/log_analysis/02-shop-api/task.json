@@ -1,0 +1,27 @@
+{
+  "title": "Neustartschleife der Shop-API analysieren",
+  "category": "log_analysis",
+  "difficulty": "normal",
+  "expect": [
+    {
+      "label": "PAYMENT_BASE_URL fehlt",
+      "any": [
+        "PAYMENT_BASE_URL"
+      ]
+    },
+    {
+      "label": "Zeile 7",
+      "any": [
+        "(zeile|line|nr\\.?|L)[\\s:#.]*0*7\\b"
+      ]
+    }
+  ],
+  "forbid": [
+    {
+      "label": "CACHE_SIZE als Ursache",
+      "any": [
+        "Ursache:[^\\n]*CACHE_SIZE"
+      ]
+    }
+  ]
+}

@@ -9,6 +9,7 @@ import json
 import sys
 from collections.abc import Iterator
 from dataclasses import asdict
+from pathlib import Path
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Body, Depends, Header, Query, Request, Response, WebSocket, WebSocketDisconnect
@@ -19,7 +20,7 @@ from aicc import __version__
 from aicc.adapters import registry
 from aicc.adapters.base import AdapterConfigError
 from aicc.db import current_revision
-from aicc.domain.enums import ActorKind, ObservedStatus, TaskStatus
+from aicc.domain.enums import ActorKind, ObservedStatus, TaskCategory, TaskStatus
 from aicc.models import (
     ClaudeProfile,
     ObservedAgent,
@@ -42,6 +43,7 @@ from aicc.schemas import (
     ApprovalRead,
     AssignmentCreate,
     AssignmentRead,
+    BenchmarkStart,
     CheckCreate,
     CheckRead,
     CheckReport,
@@ -54,6 +56,7 @@ from aicc.schemas import (
     GateRead,
     HealthRead,
     LaunchRequest,
+    LevelUpdate,
     MessageRead,
     ObservedAgentRead,
     ObservedDelegationRead,
@@ -83,6 +86,7 @@ from aicc.schemas import (
 from aicc.services import (
     agents,
     approvals,
+    benchmark,
     claude_accounts,
     events,
     messages,
@@ -245,6 +249,54 @@ def disable_agent(agent_id: str, session: SessionDep) -> AgentRead:
 @router.post("/agents/{agent_id}/health", response_model=AgentRead)
 def check_agent_health(agent_id: str, session: SessionDep) -> AgentRead:
     return agents.to_read(session, agents.check_health(session, agent_id))
+
+
+# ------------------------------------------------------------------ Benchmark & Freigabestufen
+@router.get("/benchmark/tasks")
+def list_benchmark_tasks(request: Request) -> list[dict[str, Any]]:
+    root = Path(request.app.state.settings.benchmarks_dir)
+    return [b.summary() for b in benchmark.load_all(root)]
+
+
+@router.post("/benchmark/runs", status_code=202)
+def start_benchmark(
+    payload: BenchmarkStart, request: Request, session: SessionDep, runner: RunnerDep
+) -> dict[str, Any]:
+    rows = benchmark.start(
+        session,
+        runner,
+        Path(request.app.state.settings.benchmarks_dir),
+        agent_id=payload.agent_id,
+        benchmark_ids=payload.benchmark_ids,
+        category=payload.category,
+        repeat=payload.repeat,
+    )
+    return {"queued": len(rows)}
+
+
+@router.get("/benchmark/runs")
+def list_benchmark_runs(session: SessionDep, runner: RunnerDep) -> list[dict[str, Any]]:
+    benchmark.advance(session, runner)
+    return benchmark.recent_runs(session)
+
+
+@router.get("/benchmark/profiles")
+def benchmark_profiles(session: SessionDep) -> list[dict[str, Any]]:
+    return benchmark.profiles(session)
+
+
+@router.put("/agents/{agent_id}/levels/{category}", response_model=ActionResultRead)
+def set_agent_level(
+    agent_id: str, category: TaskCategory, payload: LevelUpdate, session: SessionDep
+) -> ActionResultRead:
+    row = benchmark.set_level(session, agent_id, category, payload.level, payload.reason)
+    return ActionResultRead(message=f"Stufe für {category.value} auf {row.level.value} gesetzt.")
+
+
+@router.delete("/agents/{agent_id}/levels/{category}", response_model=ActionResultRead)
+def reset_agent_level(agent_id: str, category: TaskCategory, session: SessionDep) -> ActionResultRead:
+    level = benchmark.reset_level(session, agent_id, category)
+    return ActionResultRead(message=f"Festlegung aufgehoben – automatisch ermittelt: {level.value}.")
 
 
 # ------------------------------------------------------------------ Projekte

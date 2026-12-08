@@ -1,0 +1,28 @@
+{
+  "title": "Fehlgeschlagenen Nachtlauf analysieren",
+  "category": "log_analysis",
+  "difficulty": "normal",
+  "expect": [
+    {
+      "label": "abgelaufenes Zertifikat",
+      "any": [
+        "(zertifikat|certificate)[^\\n]{0,80}(abgelaufen|expired|nicht mehr gültig|ungültig)",
+        "(abgelaufen|expired)[^\\n]{0,80}(zertifikat|certificate)"
+      ]
+    },
+    {
+      "label": "Zeile 11",
+      "any": [
+        "(zeile|line|nr\\.?|L)[\\s:#.]*0*11\\b"
+      ]
+    }
+  ],
+  "forbid": [
+    {
+      "label": "DNS als Ursache",
+      "any": [
+        "Ursache:[^\\n]*DNS"
+      ]
+    }
+  ]
+}

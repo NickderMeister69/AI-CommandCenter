@@ -66,6 +66,8 @@ class RunManager:
         self._threads: dict[str, threading.Thread] = {}
         self._lock = threading.Lock()
         self._runs_dir = Path(settings.runs_dir)
+        # Nach jedem abgeschlossenen Lauf mit frischer Sitzung aufgerufen (z. B. Benchmark-Warteschlange).
+        self.after_run: list[Callable[[Session], None]] = []
 
     # ------------------------------------------------------------------ öffentliche API
     def start_run(self, session: Session, task_id: str, *, actor: ActorKind = ActorKind.USER) -> Run:
@@ -590,12 +592,18 @@ class RunManager:
             try:
                 with self._session() as session:
                     self._apply_outcome(session, run_id, outcome)
-                return
+                break
             except Exception:
                 log.exception(
                     "Abschluss des Laufs fehlgeschlagen", extra={"run_id": run_id, "attempt": attempt}
                 )
                 time.sleep(0.2)
+        for callback in self.after_run:
+            try:
+                with self._session() as session:
+                    callback(session)
+            except Exception:
+                log.exception("Nachlauf-Aktion fehlgeschlagen", extra={"run_id": run_id})
 
     def _apply_outcome(self, session: Session, run_id: str, outcome: ProcessOutcome) -> None:
         run = _require(session.get(Run, run_id), "Lauf")

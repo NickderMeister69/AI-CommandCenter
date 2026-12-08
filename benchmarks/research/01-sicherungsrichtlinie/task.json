@@ -1,0 +1,37 @@
+{
+  "title": "Fragen zur Sicherungsrichtlinie",
+  "category": "research",
+  "difficulty": "leicht",
+  "expect": [
+    {
+      "label": "35 Tage",
+      "any": [
+        "35\\s*tage",
+        "35\\s*days"
+      ]
+    },
+    {
+      "label": "Sonntag",
+      "any": [
+        "sonntag",
+        "sunday"
+      ]
+    },
+    {
+      "label": "vierteljährlich",
+      "any": [
+        "quartal",
+        "vierteljähr",
+        "drei monate",
+        "3 monate",
+        "quarter"
+      ]
+    },
+    {
+      "label": "24 Stunden",
+      "any": [
+        "24\\s*(stunden|std|h\\b|hours)"
+      ]
+    }
+  ]
+}

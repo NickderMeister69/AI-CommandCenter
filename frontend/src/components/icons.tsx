@@ -59,6 +59,13 @@ const icons = {
       <path d="M4 20V10M10 20V4M16 20v-7M21 20H3" />
     </Icon>
   ),
+  benchmark: (
+    <Icon>
+      <path d="M4 16a8 8 0 1 1 16 0" />
+      <path d="m12 16 4-5" />
+      <path d="M3 20h18" />
+    </Icon>
+  ),
   network: (
     <Icon>
       <circle cx="12" cy="12" r="2.5" />

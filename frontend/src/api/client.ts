@@ -1,4 +1,8 @@
 import type {
+  AgentProfile,
+  BenchmarkRun,
+  BenchmarkTask,
+  ReleaseLevel,
   AdapterType,
   Approval,
   ApprovalAction,
@@ -139,6 +143,19 @@ export const api = {
     post<Agent>(`/api/agents/${id}/${enabled ? "enable" : "disable"}`, {}),
   checkAgentHealth: (id: string) => post<Agent>(`/api/agents/${id}/health`, {}),
   deleteAgent: (id: string) => request<{ message: string }>(`/api/agents/${id}`, { method: "DELETE" }),
+
+  benchmarkTasks: () => request<BenchmarkTask[]>("/api/benchmark/tasks"),
+  benchmarkRuns: () => request<BenchmarkRun[]>("/api/benchmark/runs"),
+  benchmarkProfiles: () => request<AgentProfile[]>("/api/benchmark/profiles"),
+  startBenchmark: (body: { agent_id: string; category?: TaskCategory | null; repeat: number }) =>
+    post<{ queued: number }>("/api/benchmark/runs", body),
+  setLevel: (agentId: string, category: TaskCategory, level: ReleaseLevel, reason: string) =>
+    request<{ message: string }>(`/api/agents/${agentId}/levels/${category}`, {
+      method: "PUT",
+      body: JSON.stringify({ level, reason }),
+    }),
+  resetLevel: (agentId: string, category: TaskCategory) =>
+    request<{ message: string }>(`/api/agents/${agentId}/levels/${category}`, { method: "DELETE" }),
 
   projects: () => request<Project[]>("/api/projects"),
   createProject: (body: ProjectCreate) => post<Project>("/api/projects", body),

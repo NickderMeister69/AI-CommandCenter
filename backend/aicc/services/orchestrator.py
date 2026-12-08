@@ -33,7 +33,7 @@ from aicc.domain.enums import (
 from aicc.models import Agent, Approval, Message, Project, QualityCheck, Run, Task, TaskWorktree
 from aicc.runner.manager import RunManager
 from aicc.schemas import AgentCreate, AssignmentCreate, CheckReport, TaskCreate, TaskTransition
-from aicc.services import agents, messages, tasks
+from aicc.services import agents, benchmark, messages, tasks
 from aicc.services.errors import ConflictError, NotFoundError, ValidationFailedError
 
 ORCHESTRATOR_ID = "claude-code"
@@ -109,6 +109,7 @@ def delegate(
     start: bool,
 ) -> tuple[Task, Run | None]:
     agent = find_agent(session, agent_ref)
+    benchmark.ensure_delegable(session, agent, category)
     project = find_project(session, project_ref)
     task = tasks.create(
         session,

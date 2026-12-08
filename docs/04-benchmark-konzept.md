@@ -15,7 +15,7 @@ Ziel: belegen, welcher Agent welche **Aufgabenkategorie** zuverlässig bewältig
 
 ```
 benchmarks/<kategorie>/<id>/
-  task.yaml          # Titel, Kategorie, Schwierigkeit, Zeitlimit, erlaubte Rechte
+  task.json          # Titel, Kategorie, Schwierigkeit, Lösungsschlüssel (umgesetzt: JSON statt YAML, ADR 0017)
   prompt.md          # exakt der Text, den der Agent erhält
   fixture/           # Ausgangszustand (oder Git-Commit-Referenz)
   hidden_tests/      # objektive Prüfungen, für den Agenten unsichtbar
@@ -63,5 +63,9 @@ Alle Fixtures sind synthetisch – keine Firmen- oder Kundendaten.
 - Wiederholungsläufe in festen Abständen und bei Versionswechsel einer CLI/eines Modells.
 
 ## 6. Umsetzung
+
+Stand 2026-12-08: erster Schnitt umgesetzt (ADR 0017) – Text-Aufgaben mit Lösungsschlüssel (`expect`/`forbid`) und
+Musterantwort (`reference.md`), Schwellen 0,8 (Aufstieg) / 0,5 (Sperre) / 3 von 10 (Abstufung).
+
 
 Phase 3 im Umsetzungsplan. Voraussetzung: Runner mit Worktrees (Phase 2) und mindestens zwei echte Adapter.

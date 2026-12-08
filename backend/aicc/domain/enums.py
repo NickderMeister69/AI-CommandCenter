@@ -190,6 +190,28 @@ class ApprovalStatus(StrEnum):
     FAILED = "failed"  # freigegeben, Ausführung aber gescheitert (Grund in result)
 
 
+class ReleaseLevel(StrEnum):
+    """Freigabestufe eines Agenten je Kategorie (docs/04-benchmark-konzept.md, Abschnitt 5)."""
+
+    LOCKED = "locked"  # gesperrt – wird nicht delegiert
+    ASSISTED = "assisted"  # assistierend – Ergebnis nur als Vorschlag
+    REVIEW = "review"  # eigenständig mit Review
+    AUTONOMOUS = "autonomous"  # eigenständig – nur durch den Benutzer
+
+
+class LevelSource(StrEnum):
+    DEFAULT = "default"  # Startwert laut Konzept
+    BENCHMARK = "benchmark"  # aus Benchmark-Ergebnissen abgeleitet
+    PERFORMANCE = "performance"  # Abstufung wegen gescheiterter echter Aufgaben
+    USER = "user"  # vom Benutzer festgelegt
+
+
+class BenchmarkStatus(StrEnum):
+    PENDING = "pending"  # Lauf noch nicht beendet
+    PASSED = "passed"
+    FAILED = "failed"  # falsche Antwort oder Lauf gescheitert (zählt als Fehlschlag)
+
+
 class ApprovalAction(StrEnum):
     WORKTREE_MERGE = "worktree.merge"
     WORKTREE_DISCARD = "worktree.discard"

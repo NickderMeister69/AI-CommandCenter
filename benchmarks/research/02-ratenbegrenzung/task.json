@@ -1,0 +1,31 @@
+{
+  "title": "Fragen zur Ratenbegrenzung einer API",
+  "category": "research",
+  "difficulty": "leicht",
+  "expect": [
+    {
+      "label": "120 pro Minute",
+      "any": [
+        "\\b120\\b"
+      ]
+    },
+    {
+      "label": "Status 429",
+      "any": [
+        "\\b429\\b"
+      ]
+    },
+    {
+      "label": "Retry-After",
+      "any": [
+        "retry-after"
+      ]
+    },
+    {
+      "label": "15 Minuten",
+      "any": [
+        "15\\s*(minuten|min|minutes)"
+      ]
+    }
+  ]
+}

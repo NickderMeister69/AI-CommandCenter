@@ -1,0 +1,40 @@
+{
+  "title": "Dokumentation für eine Hilfsfunktion schreiben",
+  "category": "documentation",
+  "difficulty": "normal",
+  "expect": [
+    {
+      "label": "Funktionsname",
+      "any": [
+        "parse_duration"
+      ]
+    },
+    {
+      "label": "Rückgabe in Sekunden",
+      "any": [
+        "sekunde",
+        "seconds"
+      ]
+    },
+    {
+      "label": "Einheiten h/m/s",
+      "any": [
+        "stunde[^\\n]{0,80}minute",
+        "hours?[^\\n]{0,80}minutes?",
+        "`h`[^\\n]{0,40}`m`[^\\n]{0,40}`s`"
+      ]
+    },
+    {
+      "label": "ValueError",
+      "any": [
+        "valueerror"
+      ]
+    },
+    {
+      "label": "Beispiel-Codeblock",
+      "any": [
+        "```[\\s\\S]*parse_duration\\([\\s\\S]*```"
+      ]
+    }
+  ]
+}

@@ -15,6 +15,7 @@ const nav = [
   { to: "/agents", label: "Agenten", icon: "agents" as IconName },
   { to: "/projects", label: "Projekte", icon: "projects" as IconName },
   { to: "/usage", label: "Verbrauch", icon: "usage" as IconName },
+  { to: "/benchmark", label: "Benchmark", icon: "benchmark" as IconName },
 ];
 
 // Bereiche aus der Projektanweisung, die noch nicht umgesetzt sind – sichtbar, aber ehrlich markiert.
@@ -24,7 +25,6 @@ const planned = [
   "Discord Control",
   "Memory & Knowledge",
   "Security & Permissions",
-  "Benchmark & Performance",
   "Settings",
 ];
 

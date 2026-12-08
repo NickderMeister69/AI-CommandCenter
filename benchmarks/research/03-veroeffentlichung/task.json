@@ -1,0 +1,34 @@
+{
+  "title": "Fragen zum Veröffentlichungsprozess",
+  "category": "research",
+  "difficulty": "normal",
+  "expect": [
+    {
+      "label": "PATCH",
+      "any": [
+        "\\bpatch\\b"
+      ]
+    },
+    {
+      "label": "zwei Arbeitstage",
+      "any": [
+        "(zwei|2)\\s*(arbeits)?tage",
+        "(two|2)\\s*(working |business )?days"
+      ]
+    },
+    {
+      "label": "zwei Prüfer",
+      "any": [
+        "(zwei|2)\\s*prüfer",
+        "(two|2)\\s*reviewers"
+      ]
+    },
+    {
+      "label": "Notfall: nein",
+      "any": [
+        "4\\.\\s*\\**\\s*nein",
+        "4\\.\\s*\\**\\s*no\\b"
+      ]
+    }
+  ]
+}

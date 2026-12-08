@@ -34,14 +34,17 @@ from aicc.domain.enums import (
     ApprovalAction,
     ApprovalStatus,
     AssignmentRole,
+    BenchmarkStatus,
     CheckKind,
     CheckStatus,
+    LevelSource,
     MeasurementQuality,
     MessageStatus,
     MessageType,
     ObservedStatus,
     ObservedToolStatus,
     RecipientKind,
+    ReleaseLevel,
     RiskLevel,
     RunStatus,
     TaskCategory,
@@ -498,3 +501,37 @@ class Approval(Base):
     result: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(TZDateTime(), default=utcnow)
     decided_at: Mapped[datetime | None] = mapped_column(TZDateTime())
+
+
+class BenchmarkRun(Base):
+    """Ein Benchmark-Durchgang: feste Aufgabe aus `benchmarks/`, als echte Aufgabe mit echtem Lauf."""
+
+    __tablename__ = "benchmark_runs"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    benchmark_id: Mapped[str] = mapped_column(String(200), index=True)  # <kategorie>/<id>
+    category: Mapped[TaskCategory] = mapped_column(_enum(TaskCategory, "task_category"))
+    agent_id: Mapped[str] = mapped_column(ForeignKey("agents.id", ondelete="RESTRICT"), index=True)
+    task_id: Mapped[str] = mapped_column(ForeignKey("tasks.id", ondelete="CASCADE"), index=True)
+    # Prüfsumme von Prompt und Lösungsschlüssel: Ergebnisse verschiedener Fassungen bleiben unterscheidbar.
+    fingerprint: Mapped[str] = mapped_column(String(64))
+    status: Mapped[BenchmarkStatus] = mapped_column(
+        _enum(BenchmarkStatus, "benchmark_status"), default=BenchmarkStatus.PENDING, index=True
+    )
+    score: Mapped[float | None] = mapped_column(Float)  # erfüllte / geforderte Punkte, gemessen
+    details: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(TZDateTime(), default=utcnow)
+    evaluated_at: Mapped[datetime | None] = mapped_column(TZDateTime())
+
+
+class AgentCategoryLevel(Base):
+    """Aktuelle Freigabestufe je Agent × Kategorie. Fehlt eine Zeile, gilt der Startwert."""
+
+    __tablename__ = "agent_category_levels"
+
+    agent_id: Mapped[str] = mapped_column(ForeignKey("agents.id", ondelete="CASCADE"), primary_key=True)
+    category: Mapped[TaskCategory] = mapped_column(_enum(TaskCategory, "task_category"), primary_key=True)
+    level: Mapped[ReleaseLevel] = mapped_column(_enum(ReleaseLevel, "release_level"))
+    source: Mapped[LevelSource] = mapped_column(_enum(LevelSource, "level_source"))
+    reason: Mapped[str] = mapped_column(Text)
+    updated_at: Mapped[datetime] = mapped_column(TZDateTime(), default=utcnow, onupdate=utcnow)

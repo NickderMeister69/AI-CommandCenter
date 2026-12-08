@@ -1,4 +1,6 @@
 import type {
+  LevelSource,
+  ReleaseLevel,
   AgentStatus,
   CheckStatus,
   MeasurementQuality,
@@ -46,6 +48,20 @@ export const categoryLabel: Record<TaskCategory, string> = {
   testing: "Testentwicklung",
   automation: "Automatisierung",
   other: "Sonstiges",
+};
+
+export const levelLabel: Record<ReleaseLevel, string> = {
+  locked: "gesperrt",
+  assisted: "assistierend",
+  review: "eigenständig mit Review",
+  autonomous: "eigenständig",
+};
+
+export const levelSourceLabel: Record<LevelSource, string> = {
+  default: "Startwert",
+  benchmark: "Benchmark",
+  performance: "Abstufung (echte Aufgaben)",
+  user: "Benutzer",
 };
 
 export const riskLabel: Record<RiskLevel, string> = {

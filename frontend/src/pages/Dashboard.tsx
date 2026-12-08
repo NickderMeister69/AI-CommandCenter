@@ -200,7 +200,7 @@ export function Dashboard() {
       </Card>
 
       <p className="text-xs text-slate-500">
-        Ressourcennutzung (GPU/RAM) und Qualitätsstatus je Agent folgen mit Runner und Benchmark (Phase 2/4).
+        Ressourcennutzung (GPU/RAM) je Agent folgt. Freigabestufen je Kategorie: Seite Benchmark.
       </p>
     </div>
   );

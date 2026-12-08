@@ -113,12 +113,19 @@ def build_server(backend: Backend | None = None) -> Any:
         except BackendError as exc:  # verständliche Meldung an Claude Code statt Stacktrace
             raise ToolError(str(exc)) from exc
 
-    @server.tool(description="Überblick: alle Agenten des Command Centers mit Status und offene Aufgaben.")
+    @server.tool(
+        description="Überblick: alle Agenten mit Status, Freigabestufen je Kategorie (fehlende Kategorie = "
+        "gesperrt) und offene Aufgaben."
+    )
     async def status() -> dict[str, Any]:
         agents = await call("GET", "/api/agents")
         open_tasks = await call("GET", "/api/tasks")
+        levels = {
+            p["agent_id"]: {c["category"]: c["level"] for c in p["categories"] if c["level"] != "locked"}
+            for p in await call("GET", "/api/benchmark/profiles")
+        }
         return {
-            "agents": [_agent_view(a) for a in agents],
+            "agents": [{**_agent_view(a), "freigaben": levels.get(a["id"], {})} for a in agents],
             "open_tasks": [
                 {
                     "task_id": t["id"],
@@ -159,7 +166,8 @@ def build_server(backend: Backend | None = None) -> Any:
         description="Delegiert eine Aufgabe an einen Agenten (Name oder ID) und startet den Lauf. "
         "wait_seconds (0–600): so lange auf das Ergebnis warten; danach mit get_task nachsehen. "
         "category: research, documentation, log_analysis, programming, debugging, architecture, testing, "
-        "automation, other. Bei Agenten, die in einem Ordner arbeiten, project angeben."
+        "automation, other. Bei Agenten, die in einem Ordner arbeiten, project angeben. Für gesperrte "
+        "Kategorien (siehe status → freigaben) wird die Delegation abgelehnt."
     )
     async def delegate_task(
         agent: str,

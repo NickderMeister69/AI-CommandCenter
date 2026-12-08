@@ -22,6 +22,7 @@ from aicc.domain.enums import (
     ObservedStatus,
     ObservedToolStatus,
     RecipientKind,
+    ReleaseLevel,
     RiskLevel,
     RunStatus,
     TaskCategory,
@@ -573,6 +574,18 @@ class ClaudeAccountsRead(BaseModel):
 
 class LaunchRequest(BaseModel):
     cwd: str | None = Field(default=None, max_length=1000)
+
+
+class BenchmarkStart(BaseModel):
+    agent_id: str
+    benchmark_ids: list[str] | None = None
+    category: TaskCategory | None = None
+    repeat: int = Field(default=1, ge=1, le=20)
+
+
+class LevelUpdate(BaseModel):
+    level: ReleaseLevel
+    reason: str = Field(min_length=3, max_length=500)
 
 
 class ActionResultRead(BaseModel):
