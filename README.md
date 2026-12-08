@@ -87,7 +87,7 @@ frontend/           React + TypeScript + Tailwind (Vite)
 docs/               Stand, Bestandsaufnahme, Machbarkeit, Architektur, Benchmark, Umsetzungsplan, ADRs
 scripts/            Windows-Skripte für Einrichtung, Prüfung, Start, Git
 tools/inventory/    Read-only-Inventurskript
-benchmarks/         Benchmark-Aufgaben je Kategorie (Prompt, Lösungsschlüssel, Musterantwort)
+benchmarks/         Benchmark-Aufgaben je Kategorie (Text: Lösungsschlüssel; Code: versteckte Tests, Mutanten)
 ```
 
 ## Dokumentation

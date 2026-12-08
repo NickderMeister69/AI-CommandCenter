@@ -446,6 +446,7 @@ export interface BenchmarkTask {
   category: TaskCategory;
   difficulty: string;
   checks: number;
+  kind: "text" | "code";
 }
 
 export interface CategoryProfile {

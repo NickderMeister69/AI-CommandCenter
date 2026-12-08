@@ -32,6 +32,13 @@ Bewertung getrennt nach Kategorien. Bisher gab es nur das Konzept; delegiert wur
 - Programmierung, Debugging, Architektur, Testentwicklung, Automatisierung und Sonstiges sind für alle Agenten
   zunächst gesperrt, bis ein Benchmark sie freigibt oder der Benutzer sie bewusst freischaltet.
 - Erste Fassung: nur Text-Aufgaben (Log-Analyse, Recherche, Dokumentation) für Agenten ohne Arbeitsordner (lokale
-  Modelle). Code-Benchmarks mit versteckten Tests im Worktree folgen; erst dann sind Claude-Code-Agenten messbar.
+  Modelle).
+- Nachtrag 2026-12-08: Code-Aufgaben (Programmierung, Debugging, Testentwicklung) mit versteckten Tests bzw.
+  Mutanten (Format: `benchmarks/README.md`). Agenten ohne Arbeitsordner liefern den Code als Codeblock; Agenten mit
+  Arbeitsordner (Claude Code) arbeiten in einem eigenen Projekt „Benchmark <id>“ unter `benchmark_work_dir`, das vor
+  jedem Lauf auf den Ausgangszustand gesetzt wird (ohne Worktree; ein Lauf je Ordner gleichzeitig). Geprüft wird in
+  einem frischen Temp-Ordner außerhalb des Arbeitsordners; geschützte Dateien verändern heißt nicht bestanden.
+  Restrisiko: Agenten mit Dateizugriff könnten die versteckten Tests im Repository finden; die Auswertung führt
+  Agenten-Code ohne Sandbox aus (Zeitlimit, bereinigte Umgebung).
 - Der Schlüsselabgleich belegt Schlüsselfakten, nicht Stil oder Vollständigkeit im Detail (Rubrik/Zweitbewertung offen).
 - Schwellen sind Startwerte; Änderung nur mit neuer ADR.

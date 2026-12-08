@@ -20,6 +20,7 @@ import hashlib
 import json
 import math
 import re
+import shutil
 import threading
 from dataclasses import dataclass
 from pathlib import Path
@@ -43,10 +44,12 @@ from aicc.domain.enums import (
     TaskStatus,
 )
 from aicc.domain.task_state import can_transition
-from aicc.models import Agent, AgentCategoryLevel, BenchmarkRun, QualityCheck, Run, Task, utcnow
+from aicc.models import Agent, AgentCategoryLevel, BenchmarkRun, Project, QualityCheck, Run, Task, utcnow
 from aicc.runner.manager import RunManager
 from aicc.schemas import AssignmentCreate, CheckReport, TaskCreate, TaskTransition
 from aicc.services import events, tasks
+from aicc.services.benchmark_code import THINK as _THINK
+from aicc.services.benchmark_code import grade_code
 from aicc.services.errors import ConflictError, NotFoundError, ValidationFailedError
 
 PROMOTE_LOWER = 0.8
@@ -59,7 +62,6 @@ DEFAULT_ASSISTED = frozenset({TaskCategory.RESEARCH, TaskCategory.LOG_ANALYSIS, 
 _ORDER = [ReleaseLevel.LOCKED, ReleaseLevel.ASSISTED, ReleaseLevel.REVIEW, ReleaseLevel.AUTONOMOUS]
 # Lauf-Ende (Runner-Thread) und Seitenaufruf dürfen nicht gleichzeitig auswerten oder starten.
 _ADVANCE_LOCK = threading.Lock()
-_THINK = re.compile(r"<think>.*?</think>", re.S | re.I)
 
 
 @dataclass(frozen=True)
@@ -72,6 +74,25 @@ class BenchmarkTask:
     expect: list[dict[str, Any]]  # [{"label": str, "any": [regex, …]}] – alle müssen zutreffen
     forbid: list[dict[str, Any]]  # dieselbe Form – keiner darf zutreffen
     fingerprint: str
+    folder: Path
+    code: dict[str, Any] | None = None  # Code-Aufgabe: {target, check, protected, module}
+
+    def prompt_for(self, *, with_folder: bool) -> str:
+        """Agenten mit Arbeitsordner finden die Dateien dort; alle anderen bekommen sie im Text."""
+        if self.code is None:
+            return self.prompt
+        target = self.code["target"]
+        if with_folder:
+            return f"{self.prompt}\n\nDie Dateien liegen im Arbeitsordner. Ergebnis gehört in `{target}`."
+        parts = [self.prompt, "", "Ausgangsdateien:"]
+        for path in sorted(p for p in (self.folder / "fixture").rglob("*") if p.is_file()):
+            rel = path.relative_to(self.folder / "fixture").as_posix()
+            parts += ["", f"`{rel}`:", "```python", path.read_text(encoding="utf-8").rstrip(), "```"]
+        parts += [
+            "",
+            f"Antworte mit dem vollständigen neuen Inhalt von `{target}` in genau einem Python-Codeblock.",
+        ]
+        return "\n".join(parts)
 
     def summary(self) -> dict[str, Any]:
         return {
@@ -80,6 +101,7 @@ class BenchmarkTask:
             "category": self.category.value,
             "difficulty": self.difficulty,
             "checks": len(self.expect) + len(self.forbid),
+            "kind": "code" if self.code else "text",
         }
 
 
@@ -108,12 +130,19 @@ def load_all(root: Path) -> list[BenchmarkTask]:
         category = TaskCategory(folder.parent.name)
         if data.get("category", category.value) != category.value:
             raise ValueError(f"{bench_id}: Kategorie passt nicht zum Ordner")
-        expect = _rules(data.get("expect"), f"{bench_id}.expect")
+        code = _code_spec(folder, data, bench_id) if data.get("kind") == "code" else None
+        expect = _rules(data.get("expect", []), f"{bench_id}.expect")
         forbid = _rules(data.get("forbid", []), f"{bench_id}.forbid")
-        if not expect or not prompt:
-            raise ValueError(f"{bench_id}: prompt.md und mindestens eine Erwartung sind Pflicht")
+        if not prompt or (code is None and not expect):
+            raise ValueError(f"{bench_id}: prompt.md und Lösungsschlüssel bzw. Code-Prüfung sind Pflicht")
+        files = sorted(
+            (p.relative_to(folder).as_posix(), p.read_text(encoding="utf-8"))
+            for sub in ("fixture", "hidden_tests", "mutants")
+            for p in (folder / sub).rglob("*")
+            if p.is_file()
+        )
         digest = hashlib.sha256(
-            json.dumps([prompt, expect, forbid], ensure_ascii=False, sort_keys=True).encode()
+            json.dumps([prompt, expect, forbid, code, files], ensure_ascii=False, sort_keys=True).encode()
         ).hexdigest()
         found.append(
             BenchmarkTask(
@@ -125,9 +154,27 @@ def load_all(root: Path) -> list[BenchmarkTask]:
                 expect=expect,
                 forbid=forbid,
                 fingerprint=digest,
+                folder=folder,
+                code=code,
             )
         )
     return found
+
+
+def _code_spec(folder: Path, data: dict[str, Any], bench_id: str) -> dict[str, Any]:
+    target, check = data.get("target"), data.get("check")
+    if not isinstance(target, str) or check not in {"tests", "mutants"}:
+        raise ValueError(f"{bench_id}: Code-Aufgaben brauchen target und check (tests oder mutants)")
+    needed = ["fixture", "hidden_tests" if check == "tests" else "mutants"]
+    if check == "mutants" and not isinstance(data.get("module"), str):
+        raise ValueError(f"{bench_id}: check mutants braucht module")
+    for sub in needed:
+        if not (folder / sub).is_dir():
+            raise ValueError(f"{bench_id}: Ordner {sub}/ fehlt")
+    spec: dict[str, Any] = {"target": target, "check": check, "protected": list(data.get("protected", []))}
+    if check == "mutants":
+        spec["module"] = data["module"]
+    return spec
 
 
 def grade(answer: str | None, expect: list[dict[str, Any]], forbid: list[dict[str, Any]]) -> dict[str, Any]:
@@ -188,6 +235,7 @@ def start(
     session: Session,
     runner: RunManager,
     root: Path,
+    work_root: Path,
     *,
     agent_id: str,
     benchmark_ids: list[str] | None,
@@ -200,9 +248,7 @@ def start(
     impl = registry.implementation(agent.adapter_type)
     if not agent.enabled or impl is None:
         raise ConflictError(f"Agent „{agent.name}“ ist deaktiviert oder hat keinen ausführbaren Adapter.")
-    if impl.capabilities.supports_working_directory:
-        # shortcut: nur Text-Benchmarks ohne Arbeitsordner; Agenten mit Ordner erst mit Code-Benchmarks.
-        raise ConflictError("Benchmarks laufen vorerst nur für Agenten ohne Arbeitsordner (lokale Modelle).")
+    with_folder = impl.capabilities.supports_working_directory
     if not 1 <= repeat <= MAX_REPEAT:
         raise ValidationFailedError(f"Wiederholungen müssen zwischen 1 und {MAX_REPEAT} liegen.")
     selected = [
@@ -218,13 +264,15 @@ def start(
     created: list[BenchmarkRun] = []
     for _ in range(repeat):
         for bench in selected:
+            project = _work_project(session, work_root, bench) if with_folder else None
             task = tasks.create(
                 session,
                 TaskCreate(
                     title=bench.title,  # neutraler Titel: der Agent soll nicht wissen, dass er geprüft wird
-                    description=bench.prompt,
+                    description=bench.prompt_for(with_folder=with_folder),
                     category=bench.category,
                     risk_level=RiskLevel.LOW,
+                    project_id=project.id if project else None,
                 ),
             )
             tasks.assign(
@@ -237,7 +285,13 @@ def start(
                 task_id=task.id,
                 fingerprint=bench.fingerprint,
                 # Schlüssel zum Startzeitpunkt festhalten: spätere Änderungen verfälschen nichts.
-                details={"expect": bench.expect, "forbid": bench.forbid},
+                details={
+                    "expect": bench.expect,
+                    "forbid": bench.forbid,
+                    "code": bench.code,
+                    "bench_dir": str(bench.folder),
+                    "workdir": project.path if project else None,
+                },
             )
             session.add(row)
             session.commit()
@@ -252,6 +306,38 @@ def start(
     session.commit()
     advance(session, runner)
     return created
+
+
+def _work_project(session: Session, work_root: Path, bench: BenchmarkTask) -> Project:
+    """Eigener Arbeitsordner je Benchmark-Aufgabe; wird vor jedem Lauf auf den Ausgangszustand gesetzt."""
+    name = f"Benchmark {bench.id}"
+    project = session.scalar(select(Project).where(Project.name == name))
+    if project is None:
+        path = work_root / bench.id.replace("/", "__")
+        path.mkdir(parents=True, exist_ok=True)
+        project = Project(
+            name=name,
+            path=str(path),
+            description="Vom Benchmark verwaltet – Inhalt wird vor jedem Lauf zurückgesetzt.",
+            check_commands=[],
+            use_worktrees=False,
+        )
+        session.add(project)
+        session.commit()
+    return project
+
+
+def _reset_workdir(row: BenchmarkRun) -> None:
+    workdir = row.details.get("workdir")
+    if not workdir:
+        return
+    path = Path(workdir)
+    shutil.rmtree(path, ignore_errors=True)
+    fixture = Path(row.details["bench_dir"]) / "fixture"
+    if row.details.get("code") and fixture.is_dir():
+        shutil.copytree(fixture, path)
+    else:
+        path.mkdir(parents=True, exist_ok=True)
 
 
 def advance(session: Session, runner: RunManager) -> None:
@@ -277,7 +363,10 @@ def advance(session: Session, runner: RunManager) -> None:
             )
             if busy is not None:
                 continue  # Agent arbeitet gerade (auch an echten Aufgaben) – später weiter
+            if row.details.get("workdir") and _workdir_in_use(session, row):
+                continue  # gleicher Arbeitsordner wird gerade von einem anderen Agenten benutzt
             try:
+                _reset_workdir(row)
                 runner.start_run(session, row.task_id)
                 started.add(row.agent_id)
             except ConflictError as exc:
@@ -296,6 +385,18 @@ def advance(session: Session, runner: RunManager) -> None:
                 refresh_level(session, row.agent_id, row.category)
 
 
+def _workdir_in_use(session: Session, row: BenchmarkRun) -> bool:
+    others = session.scalars(
+        select(BenchmarkRun).where(
+            BenchmarkRun.status == BenchmarkStatus.PENDING,
+            BenchmarkRun.benchmark_id == row.benchmark_id,
+            BenchmarkRun.id != row.id,
+            BenchmarkRun.task_id.in_(select(Run.task_id)),
+        )
+    )
+    return any(o.details.get("workdir") == row.details.get("workdir") for o in others)
+
+
 def evaluate_pending(session: Session) -> int:
     """Wertet alle beendeten, noch offenen Benchmark-Läufe aus. Gibt die Anzahl ausgewerteter Läufe zurück."""
     done = 0
@@ -311,7 +412,16 @@ def evaluate_pending(session: Session) -> int:
         if run is None or run.status in ACTIVE_RUN_STATES:
             continue  # wartet noch in der Warteschlange bzw. läuft
         outcome: dict[str, Any]
-        if run.status is RunStatus.SUCCEEDED:
+        if run.status is RunStatus.SUCCEEDED and row.details.get("code"):
+            workdir = row.details.get("workdir")
+            outcome = grade_code(
+                row.details["code"],
+                Path(row.details["bench_dir"]),
+                task.result,
+                Path(workdir) if workdir else None,
+            )
+            outcome["run_status"] = run.status.value
+        elif run.status is RunStatus.SUCCEEDED:
             outcome = grade(task.result, row.details.get("expect", []), row.details.get("forbid", []))
             outcome["run_status"] = run.status.value
         else:
@@ -517,6 +627,21 @@ def profiles(session: Session) -> list[dict[str, Any]]:
     return result
 
 
+def _findings(details: dict[str, Any]) -> list[str]:
+    """Was zum Bestehen fehlte – lesbar für die Oberfläche."""
+    notes = list(details.get("missing", []))
+    if details.get("tests_failed"):
+        failed = details["tests_failed"]
+        notes.append(f"{failed} von {failed + details.get('tests_passed', 0)} Tests rot")
+    notes += [f"Fehler nicht erkannt: {m}" for m in details.get("survived", [])]
+    notes += [f"verändert: {v}" for v in details.get("violations", [])]
+    if details.get("timeout"):
+        notes.append("Zeitlimit der Prüfung überschritten")
+    if details.get("error") and details.get("run_status") == "succeeded":
+        notes.append(str(details["error"]))
+    return notes
+
+
 def recent_runs(session: Session, limit: int = 100) -> list[dict[str, Any]]:
     rows = session.scalars(select(BenchmarkRun).order_by(BenchmarkRun.created_at.desc()).limit(limit))
     names = {a.id: a.name for a in session.scalars(select(Agent))}
@@ -530,7 +655,7 @@ def recent_runs(session: Session, limit: int = 100) -> list[dict[str, Any]]:
             "task_id": r.task_id,
             "status": r.status.value,
             "score": r.score,
-            "missing": r.details.get("missing", []),
+            "missing": _findings(r.details),
             "forbidden": r.details.get("forbidden", []),
             "run_status": r.details.get("run_status"),
             "duration_ms": r.details.get("duration_ms"),

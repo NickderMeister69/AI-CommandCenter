@@ -59,8 +59,7 @@ MCP-Werkzeuge (ADR 0014) und kann selbst nicht weiterdelegieren.
 
 ## Offene Punkte laut Projektanweisung (Abgleich 08.12.2026)
 - Echte Agent-zu-Agent-Kommunikation (Rückfragen zwischen Agenten) – bisher nur sternförmig über den Orchestrator.
-- Benchmark: erster Schnitt mit Text-Aufgaben steht (ADR 0017); offen sind Code-Benchmarks mit versteckten Tests
-  und die Korrekturquote.
+- Benchmark: Text- und Code-Aufgaben (versteckte Tests, Mutanten) stehen (ADR 0017); offen ist die Korrekturquote.
 - Orchestrator-Policy (selbst erledigen / delegieren / zerlegen / Rückfrage) als Funktion des Systems.
 
 ## Organisation

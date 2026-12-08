@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ipaddress
+import tempfile
 from functools import lru_cache
 from pathlib import Path
 
@@ -28,6 +29,8 @@ class Settings(BaseSettings):
     desktop_monitor: str = Field(default="left", pattern=r"^(left|right|primary|\d{1,2})$")
     # Benchmark-Aufgaben (benchmarks/<kategorie>/<id>/task.json + prompt.md)
     benchmarks_dir: str = Field(default=str(Path(__file__).resolve().parents[2] / "benchmarks"))
+    # Benchmark-Arbeitsordner für Agenten mit Ordner (außerhalb des Repositorys, vor jedem Lauf zurückgesetzt)
+    benchmark_work_dir: str = Field(default=str(Path(tempfile.gettempdir()) / "aicc-benchmark-work"))
     # Git-Worktrees der Aufgaben (ein Ordner je Aufgabe, außerhalb des Projektordners)
     worktrees_dir: str = Field(default="./data/worktrees")
     # Gleichzeitig laufende Agentenprozesse/Prüfungen. Bewusst niedrig: keine aggressive Parallelisierung.

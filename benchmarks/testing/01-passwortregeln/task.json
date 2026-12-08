@@ -1,0 +1,9 @@
+{
+  "title": "Tests für Passwortregeln schreiben",
+  "difficulty": "normal",
+  "kind": "code",
+  "target": "tests/test_password.py",
+  "check": "mutants",
+  "module": "password.py",
+  "category": "testing"
+}

@@ -266,6 +266,7 @@ def start_benchmark(
         session,
         runner,
         Path(request.app.state.settings.benchmarks_dir),
+        Path(request.app.state.settings.benchmark_work_dir),
         agent_id=payload.agent_id,
         benchmark_ids=payload.benchmark_ids,
         category=payload.category,

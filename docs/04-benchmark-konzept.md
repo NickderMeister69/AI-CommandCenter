@@ -66,6 +66,8 @@ Alle Fixtures sind synthetisch – keine Firmen- oder Kundendaten.
 
 Stand 2026-12-08: erster Schnitt umgesetzt (ADR 0017) – Text-Aufgaben mit Lösungsschlüssel (`expect`/`forbid`) und
 Musterantwort (`reference.md`), Schwellen 0,8 (Aufstieg) / 0,5 (Sperre) / 3 von 10 (Abstufung).
+Nachtrag: Code-Aufgaben mit versteckten pytest-Tests (`check: tests`) und Mutationstests (`check: mutants`);
+ruff/mypy, Diff-Größe und Laufzeitmessung sind noch nicht Teil der Bewertung.
 
 
 Phase 3 im Umsetzungsplan. Voraussetzung: Runner mit Worktrees (Phase 2) und mindestens zwei echte Adapter.

@@ -18,7 +18,7 @@ const profiles = [
     ],
   },
 ];
-const agent = { id: "a1", name: "Qwen lokal", adapter_type: "ollama", enabled: true };
+const agent = { id: "a1", name: "Qwen lokal", adapter_type: "ollama", adapter_implemented: true, enabled: true };
 const run = {
   id: "b1", benchmark_id: "research/02-ratenbegrenzung", category: "research", agent_id: "a1", agent: "Qwen lokal",
   task_id: "t1", status: "failed", score: 0.75, missing: ["15 Minuten"], forbidden: [], run_status: "succeeded",

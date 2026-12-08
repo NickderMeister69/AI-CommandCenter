@@ -1,0 +1,11 @@
+{
+  "title": "Fehler im gleitenden Mittelwert beheben",
+  "difficulty": "leicht",
+  "kind": "code",
+  "target": "stats.py",
+  "check": "tests",
+  "protected": [
+    "tests/test_stats.py"
+  ],
+  "category": "debugging"
+}

@@ -1,0 +1,8 @@
+{
+  "title": "Funktion slugify implementieren",
+  "difficulty": "leicht",
+  "kind": "code",
+  "target": "slugify.py",
+  "check": "tests",
+  "category": "programming"
+}

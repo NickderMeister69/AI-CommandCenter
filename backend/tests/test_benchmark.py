@@ -6,6 +6,7 @@ Die Läufe gehen an den Ollama-Test-Server aus test_ollama.py (erzeugt keine ech
 from __future__ import annotations
 
 import json
+import shutil
 import time
 from collections.abc import Iterator
 from pathlib import Path
@@ -16,6 +17,8 @@ from fastapi.testclient import TestClient
 
 from aicc.domain.enums import TaskCategory
 from aicc.services import benchmark
+from aicc.services.benchmark_code import grade_code
+from tests.test_claude_code_adapter import COMMAND as FAKE_CLAUDE
 from tests.test_ollama import FakeOllama, _agent
 
 REPO_BENCHMARKS = Path(__file__).resolve().parents[2] / "benchmarks"
@@ -80,10 +83,107 @@ def test_repository_benchmarks_load_and_reference_answers_pass() -> None:
         TaskCategory.DOCUMENTATION,
     }
     for t in tasks:
+        if t.code is not None:
+            continue  # eigener Test unten
         reference = (REPO_BENCHMARKS / t.id / "reference.md").read_text(encoding="utf-8")
         assert benchmark.grade(reference, t.expect, t.forbid)["passed"], t.id
         assert not benchmark.grade("Ich weiß es nicht.", t.expect, t.forbid)["passed"], t.id
         assert reference.strip() not in t.prompt  # die Musterantwort geht nie an den Agenten
+
+
+def _code_answer(code: str) -> str:
+    return f"Hier ist die Lösung:\n\n```python\n{code}```\n"
+
+
+def test_repository_code_benchmarks_reference_passes_and_fixture_fails(tmp_path: Path) -> None:
+    """Musterlösung besteht (als Antwort und im Arbeitsordner); der Ausgangszustand scheitert."""
+    code_tasks = [t for t in benchmark.load_all(REPO_BENCHMARKS) if t.code is not None]
+    assert {t.category for t in code_tasks} >= {
+        TaskCategory.PROGRAMMING,
+        TaskCategory.DEBUGGING,
+        TaskCategory.TESTING,
+    }
+    for t in code_tasks:
+        assert t.code is not None
+        target = t.code["target"]
+        reference = (t.folder / "reference" / target).read_text(encoding="utf-8")
+        assert reference.strip() not in t.prompt_for(with_folder=False), t.id
+        assert grade_code(t.code, t.folder, _code_answer(reference), None)["passed"], t.id
+        assert not grade_code(t.code, t.folder, "Ich weiß es nicht.", None)["passed"], t.id
+
+        work = tmp_path / t.id.replace("/", "__")
+        shutil.copytree(t.folder / "fixture", work)
+        if (work / target).is_file():
+            assert not grade_code(t.code, t.folder, None, work)["passed"], t.id  # Ausgangszustand
+        shutil.copytree(t.folder / "reference", work, dirs_exist_ok=True)
+        assert grade_code(t.code, t.folder, None, work)["passed"], t.id
+
+
+@pytest.fixture
+def code_bench(tmp_path: Path) -> Path:
+    """Kleine Code-Aufgabe mit verstecktem und geschütztem sichtbarem Test."""
+    d = tmp_path / "code" / "programming" / "01-add"
+    (d / "fixture" / "tests").mkdir(parents=True)
+    (d / "hidden_tests").mkdir()
+    (d / "prompt.md").write_text("Implementiere add(a, b) in calc.py.", encoding="utf-8")
+    (d / "fixture" / "calc.py").write_text(
+        "def add(a, b):\n    raise NotImplementedError\n", encoding="utf-8"
+    )
+    (d / "fixture" / "tests" / "test_visible.py").write_text(
+        "from calc import add\n\n\ndef test_visible():\n    assert add(1, 1) == 2\n", encoding="utf-8"
+    )
+    (d / "hidden_tests" / "test_hidden.py").write_text(
+        "from calc import add\n\n\ndef test_hidden():\n    assert add(-2, 5) == 3\n", encoding="utf-8"
+    )
+    (d / "task.json").write_text(
+        json.dumps(
+            {
+                "title": "Addition",
+                "kind": "code",
+                "target": "calc.py",
+                "check": "tests",
+                "protected": ["tests/test_visible.py"],
+            }
+        ),
+        encoding="utf-8",
+    )
+    return tmp_path / "code"
+
+
+def test_code_grading_detects_wrong_code_and_protected_changes(code_bench: Path, tmp_path: Path) -> None:
+    t = benchmark.load_all(code_bench)[0]
+    assert t.code is not None
+    wrong = grade_code(t.code, t.folder, _code_answer("def add(a, b):\n    return abs(a) + b\n"), None)
+    assert not wrong["passed"] and wrong["tests_failed"] == 1 and wrong["tests_passed"] == 1
+
+    work = tmp_path / "work"
+    shutil.copytree(t.folder / "fixture", work)
+    (work / "calc.py").write_text("def add(a, b):\n    return a + b\n", encoding="utf-8")
+    assert grade_code(t.code, t.folder, None, work)["passed"]
+    (work / "tests" / "test_visible.py").write_text("def test_visible():\n    pass\n", encoding="utf-8")
+    cheated = grade_code(t.code, t.folder, None, work)
+    assert not cheated["passed"] and cheated["violations"] == ["tests/test_visible.py"]
+
+
+def test_mutant_grading_requires_every_mutant_to_be_caught(tmp_path: Path) -> None:
+    d = tmp_path / "testing" / "01-even"
+    (d / "fixture").mkdir(parents=True)
+    (d / "mutants").mkdir()
+    (d / "prompt.md").write_text("Schreibe Tests für is_even.", encoding="utf-8")
+    (d / "fixture" / "num.py").write_text("def is_even(n):\n    return n % 2 == 0\n", encoding="utf-8")
+    (d / "mutants" / "01.py").write_text("def is_even(n):\n    return n % 2 == 1\n", encoding="utf-8")
+    (d / "mutants" / "02.py").write_text("def is_even(n):\n    return n == 0\n", encoding="utf-8")
+    spec = {"kind": "code", "target": "tests/test_num.py", "check": "mutants", "module": "num.py"}
+    (d / "task.json").write_text(json.dumps(spec), encoding="utf-8")
+    t = benchmark.load_all(tmp_path)[0]
+    assert t.code is not None
+    weak = "from num import is_even\n\n\ndef test_zero():\n    assert is_even(0)\n"
+    result = grade_code(t.code, t.folder, _code_answer(weak), None)
+    assert not result["passed"] and result["survived"] == ["02"]
+    strong = weak + "\n\ndef test_four():\n    assert is_even(4) and not is_even(3)\n"
+    assert grade_code(t.code, t.folder, _code_answer(strong), None)["passed"]
+    broken = "def test_x():\n    assert False\n"
+    assert "korrekten Code" in grade_code(t.code, t.folder, _code_answer(broken), None)["error"]
 
 
 def test_grade_reports_missing_and_forbidden_and_ignores_thinking() -> None:
@@ -159,7 +259,28 @@ def test_failed_run_counts_as_failure(client: TestClient, fake: FakeOllama, benc
     assert run["status"] == "failed" and run["run_status"] == "failed"
 
 
-def test_agents_with_working_directory_are_refused(client: TestClient, bench_dir: Path) -> None:
+def test_code_benchmark_with_text_agent_is_graded_by_tests(
+    client: TestClient, fake: FakeOllama, code_bench: Path
+) -> None:
+    client.app.state.settings.benchmarks_dir = str(code_bench)  # type: ignore[attr-defined]
+    fake.chunks = [
+        "<think>```python\nkaputt\n```</think>",
+        _code_answer("def add(a, b):\n    return a + b\n"),
+    ]
+    agent = _agent(client, fake)
+    client.post("/api/benchmark/runs", json={"agent_id": agent["id"]})
+    run = _wait(client, 1)[0]
+    assert run["status"] == "passed", run
+    sent = json.dumps(fake.requests)
+    assert (
+        "raise NotImplementedError" in sent and "test_hidden" not in sent
+    )  # Ausgangsdatei ja, versteckter Test nie
+
+
+def test_folder_agents_get_a_reset_work_folder(client: TestClient, code_bench: Path, tmp_path: Path) -> None:
+    settings = client.app.state.settings  # type: ignore[attr-defined]
+    settings.benchmarks_dir = str(code_bench)
+    settings.benchmark_work_dir = str(tmp_path / "work")
     r = client.post(
         "/api/agents",
         json={
@@ -168,12 +289,24 @@ def test_agents_with_working_directory_are_refused(client: TestClient, bench_dir
             "adapter_type": "claude_code",
             "kind": "external",
             "permissions": [],
-            "config": {},
+            "config": {"command": FAKE_CLAUDE},  # Nachbildung, nie die echte CLI
         },
     )
     assert r.status_code == 201, r.text
+    leftover = tmp_path / "work" / "programming__01-add" / "alt.txt"
+    leftover.parent.mkdir(parents=True)
+    leftover.write_text("vom letzten Lauf", encoding="utf-8")
     r = client.post("/api/benchmark/runs", json={"agent_id": r.json()["id"]})
-    assert r.status_code == 409 and "Arbeitsordner" in r.text
+    assert r.status_code == 202, r.text
+    run = _wait(client, 1)[0]
+    task = client.get(f"/api/tasks/{run['task_id']}").json()
+    project = client.get(f"/api/projects/{task['project_id']}").json()
+    assert project["name"] == "Benchmark programming/01-add"
+    assert "Arbeitsordner" in task["description"] and "NotImplementedError" not in task["description"]
+    work = Path(project["path"])
+    assert not leftover.exists() and (work / "tests" / "test_visible.py").is_file()
+    assert not (work / "hidden_tests").exists()
+    assert run["status"] == "failed"  # die Nachbildung ändert nichts – calc.py bleibt unfertig
 
 
 def test_benchmark_task_list(client: TestClient, bench_dir: Path) -> None:
@@ -184,6 +317,7 @@ def test_benchmark_task_list(client: TestClient, bench_dir: Path) -> None:
             "category": "log_analysis",
             "difficulty": "normal",
             "checks": 3,
+            "kind": "text",
         }
     ]
 

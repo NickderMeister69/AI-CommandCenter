@@ -110,8 +110,9 @@ des Microsoft-Store-Pythons und läuft nach einem Fehler mit den übrigen Schrit
 4. **Phase 4 – Benchmark, automatische Prüfungen, Orchestrator-Policy.**
    **Erster Schnitt erledigt (2026-12-08, ADR 0017):** 8 Text-Aufgaben (Log-Analyse, Recherche, Dokumentation),
    Auswertung gegen Lösungsschlüssel, Wilson-Intervalle, Freigabestufen mit Ereignisprotokoll, Seite „Benchmark“,
-   Delegations-Sperre für gesperrte Kategorien. Offen: Code-Benchmarks mit versteckten Tests (Programmierung,
-   Debugging, Testentwicklung), Rubrik-Bewertung, Wiederholung bei Modellwechsel, Orchestrator-Policy über Delegation hinaus.
+   Delegations-Sperre für gesperrte Kategorien. Dazu 6 Code-Aufgaben (Programmierung, Debugging, Testentwicklung)
+   mit versteckten Tests bzw. Mutanten, auch für Claude-Code-Agenten im eigenen Benchmark-Ordner.
+   Offen: Korrekturquote, Rubrik-Bewertung, Wiederholung bei Modellwechsel, Orchestrator-Policy über Delegation hinaus.
 
 ## 5. Bekannte Einschränkungen
 

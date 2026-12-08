@@ -1,0 +1,8 @@
+{
+  "title": "Intervalle zusammenführen",
+  "difficulty": "normal",
+  "kind": "code",
+  "target": "intervals.py",
+  "check": "tests",
+  "category": "programming"
+}

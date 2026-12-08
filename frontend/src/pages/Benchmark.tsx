@@ -32,7 +32,7 @@ function Cell({ c }: { c: CategoryProfile }) {
 function StartForm({ profiles, onDone }: { profiles: AgentProfile[]; onDone: () => void }) {
   const agents = useLiveQuery(() => api.agents(), []);
   const tasks = useLiveQuery(() => api.benchmarkTasks(), []);
-  const candidates = (agents.data ?? []).filter((a) => a.enabled && a.adapter_type === "ollama");
+  const candidates = (agents.data ?? []).filter((a) => a.enabled && a.adapter_implemented);
   const [agentId, setAgentId] = useState("");
   const [category, setCategory] = useState<TaskCategory | "">("");
   const [repeat, setRepeat] = useState(5);
@@ -58,11 +58,12 @@ function StartForm({ profiles, onDone }: { profiles: AgentProfile[]; onDone: () 
     <Card title="Benchmark starten">
       <p className="mb-3 text-sm text-slate-400">
         Feste, synthetische Aufgaben mit Lösungsschlüssel (Ordner <code>benchmarks/</code>). Der Schlüssel geht nie an den
-        Agenten; ein gescheiterter Lauf zählt als Fehlschlag. Vorerst nur für lokale Modelle.
+        Agenten; ein gescheiterter Lauf zählt als Fehlschlag. Code-Aufgaben werden mit versteckten Tests geprüft; Agenten mit
+        Arbeitsordner (z. B. Claude Code) arbeiten in einem eigenen Benchmark-Ordner und verbrauchen dabei ihr Kontingent.
       </p>
       <ErrorBox error={tasks.error ?? agents.error ?? error} />
       {candidates.length === 0 ? (
-        <Empty>Kein aktiver lokaler Agent vorhanden.</Empty>
+        <Empty>Kein aktiver Agent mit ausführbarem Adapter vorhanden.</Empty>
       ) : (
         <form onSubmit={submit} className="flex flex-wrap items-end gap-3">
           <Field label="Agent">
@@ -261,7 +262,7 @@ export function Benchmark() {
                   <th className="pr-3">Ergebnis</th>
                   <th className="pr-3 text-right">Schlüssel</th>
                   <th className="pr-3 text-right">Dauer</th>
-                  <th className="pr-3">Fehlt</th>
+                  <th className="pr-3">Befund</th>
                 </tr>
               </thead>
               <tbody>

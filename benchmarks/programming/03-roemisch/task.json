@@ -1,0 +1,8 @@
+{
+  "title": "Römische Zahlen erzeugen",
+  "difficulty": "normal",
+  "kind": "code",
+  "target": "roman.py",
+  "check": "tests",
+  "category": "programming"
+}

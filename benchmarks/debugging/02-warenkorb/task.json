@@ -1,0 +1,11 @@
+{
+  "title": "Fehler in der Warenkorb-Summe beheben",
+  "difficulty": "normal",
+  "kind": "code",
+  "target": "cart.py",
+  "check": "tests",
+  "protected": [
+    "tests/test_cart.py"
+  ],
+  "category": "debugging"
+}
