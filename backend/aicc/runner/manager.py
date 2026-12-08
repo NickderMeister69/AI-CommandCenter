@@ -43,7 +43,7 @@ from aicc.domain.enums import (
 )
 from aicc.models import Agent, Message, Project, QualityCheck, Run, Task, utcnow
 from aicc.runner.process import ProcessOutcome, ProcessSpec, run_process
-from aicc.services import agents, events, messages, tasks, usage, worktrees
+from aicc.services import agents, events, messages, tasks, team, usage, worktrees
 from aicc.services.errors import ConflictError, NotFoundError
 
 log = logging.getLogger(__name__)
@@ -67,7 +67,7 @@ class RunManager:
         self._lock = threading.Lock()
         self._runs_dir = Path(settings.runs_dir)
         # Nach jedem abgeschlossenen Lauf mit frischer Sitzung aufgerufen (z. B. Benchmark-Warteschlange).
-        self.after_run: list[Callable[[Session], None]] = []
+        self.after_run: list[Callable[[Session], object]] = []
 
     # ------------------------------------------------------------------ öffentliche API
     def start_run(self, session: Session, task_id: str, *, actor: ActorKind = ActorKind.USER) -> Run:
@@ -117,10 +117,13 @@ class RunManager:
         request = RunRequest(
             task_id=task.id,
             title=task.title,
-            description=task.description,
+            description="\n\n".join(p for p in (task.description, team.briefing(session, task)) if p),
             category=task.category.value,
             working_directory=workdir,
-            messages=self._context_messages(session, task.id, agent.id),
+            messages=[
+                *team.context(session, task, agent.id),
+                *self._context_messages(session, task.id, agent.id),
+            ],
             permissions=tuple(agent.permissions),
         )
         if isinstance(adapter, DirectAdapter):
@@ -367,7 +370,7 @@ class RunManager:
             )
             .order_by(Message.created_at, Message.id)
         )
-        return [f"[{m.sender_kind.value}/{m.message_type.value}] {m.content}" for m in rows]
+        return [f"[{team.sender_label(session, m)}/{m.message_type.value}] {m.content}" for m in rows]
 
     def _session(self) -> Session:
         return self._factory()
@@ -644,6 +647,7 @@ class RunManager:
                 artifacts=[run.log_path] if run.log_path else [],
                 commit=False,
             )
+            team.extract(session, task, agent.id, result_text)  # FRAGE/ANTWORT/ERKENNTNIS an das Team
 
         adapter = None
         try:

@@ -30,6 +30,13 @@ describe("Agentennetz-Seite", () => {
       "/api/observe/sessions?active_only=true": [session],
       "/api/agents": [],
       "/api/tasks": [],
+      "/api/network/stats": {
+        agents: {},
+        observed: {
+          "s1:main": { load: 0.62, tokens_per_s: 111.5, tokens_per_s_recent: 109.5, api_seconds: 10 },
+          "s1:a1": { load: 0.25, tokens_per_s: 40, tokens_per_s_recent: null, api_seconds: 2 },
+        },
+      },
     });
     renderAt("/netz", "/netz", <Network />);
     expect(await screen.findByText("2 von 2 Agenten arbeiten gerade.")).toBeInTheDocument();
@@ -39,6 +46,9 @@ describe("Agentennetz-Seite", () => {
     expect(within(details).getByText("Explore")).toBeInTheDocument();
     expect(within(details).getByText("Grep")).toBeInTheDocument();
     expect(within(details).getByText("1.000")).toBeInTheDocument();
+    expect(within(details).getByText("25 %")).toBeInTheDocument(); // Auslastung letzte 60 min
+    expect(within(details).getByText("40 Tokens/s")).toBeInTheDocument();
+    expect(screen.getByText(/62 % ausgelastet · 111,5 Tok\/s/)).toBeInTheDocument(); // an der Kugel
     expect(within(details).getByRole("link", { name: "Sitzung öffnen" })).toHaveAttribute("href", "/claude-code?sitzung=s1");
   });
 

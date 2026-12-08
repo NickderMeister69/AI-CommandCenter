@@ -33,7 +33,7 @@ from aicc.domain.enums import (
 from aicc.models import Agent, Approval, Message, Project, QualityCheck, Run, Task, TaskWorktree
 from aicc.runner.manager import RunManager
 from aicc.schemas import AgentCreate, AssignmentCreate, CheckReport, TaskCreate, TaskTransition
-from aicc.services import agents, benchmark, messages, tasks
+from aicc.services import agents, benchmark, messages, tasks, team
 from aicc.services.errors import ConflictError, NotFoundError, ValidationFailedError
 
 ORCHESTRATOR_ID = "claude-code"
@@ -107,6 +107,7 @@ def delegate(
     reason: str,
     project_ref: str | None,
     start: bool,
+    parent_id: str | None = None,
 ) -> tuple[Task, Run | None]:
     agent = find_agent(session, agent_ref)
     benchmark.ensure_delegable(session, agent, category)
@@ -119,6 +120,7 @@ def delegate(
             category=category,
             risk_level=risk_level,
             project_id=project.id if project else None,
+            parent_id=parent_id,
         ),
         actor_kind=ORCH,
     )
@@ -126,6 +128,17 @@ def delegate(
     run = runner.start_run(session, task.id, actor=ORCH) if start else None
     session.refresh(task)
     return task, run
+
+
+def create_team_task(
+    session: Session, *, title: str, description: str, category: TaskCategory, risk_level: RiskLevel
+) -> Task:
+    """Gemeinsamer Aufgabenbereich (ADR 0019): Teilaufgaben darunter per delegate(parent_id=…)."""
+    return tasks.create(
+        session,
+        TaskCreate(title=title, description=description, category=category, risk_level=risk_level),
+        actor_kind=ORCH,
+    )
 
 
 def send_message(
@@ -223,9 +236,19 @@ def summary(session: Session, task: Task) -> dict[str, Any]:
                 .limit(5)
             )
         ],
+        "subtasks": [
+            {
+                "task_id": c.id,
+                "title": c.title,
+                "status": c.status.value,
+                "agent": _agent_name(session, c.responsible_agent_id),
+            }
+            for c in session.scalars(select(Task).where(Task.parent_id == task.id).order_by(Task.created_at))
+        ],
         "messages": [
             {
-                "from": m.sender_kind.value,
+                "from": team.sender_label(session, m),
+                "to": _agent_name(session, m.recipient_agent_id) or m.recipient_kind.value,
                 "type": m.message_type.value,
                 "content": m.content[:1500],
                 "status": m.status.value if isinstance(m.status, MessageStatus) else str(m.status),
@@ -233,6 +256,11 @@ def summary(session: Session, task: Task) -> dict[str, Any]:
             for m in reversed(msgs)
         ],
     }
+
+
+def _agent_name(session: Session, agent_id: str | None) -> str | None:
+    agent = session.get(Agent, agent_id) if agent_id else None
+    return agent.name if agent else None
 
 
 def _worktree_view(session: Session, task_id: str) -> dict[str, Any] | None:

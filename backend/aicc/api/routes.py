@@ -79,6 +79,7 @@ from aicc.schemas import (
     TaskResultSubmit,
     TaskTransition,
     TaskUpdate,
+    TeamTaskCreate,
     UsageOverviewRead,
     UsageSummaryRow,
     UserMessageCreate,
@@ -90,6 +91,7 @@ from aicc.services import (
     benchmark,
     claude_accounts,
     events,
+    load,
     messages,
     observe,
     orchestrator,
@@ -330,10 +332,13 @@ def list_tasks(
     status: TaskStatus | None = None,
     agent_id: str | None = None,
     limit: Annotated[int, Query(ge=1, le=1000)] = 500,
+    include_benchmark: bool = False,
 ) -> list[TaskRead]:
     return [
         _task_read(session, t)
-        for t in tasks.list_tasks(session, status=status, agent_id=agent_id, limit=limit)
+        for t in tasks.list_tasks(
+            session, status=status, agent_id=agent_id, limit=limit, include_benchmark=include_benchmark
+        )
     ]
 
 
@@ -534,6 +539,12 @@ def _observed_read(session: Session, obs: ObservedSession) -> ObservedSessionRea
             "delegations": [ObservedDelegationRead.model_validate(d) for d in delegations],
         }
     )
+
+
+@router.get("/network/stats")
+def network_stats(session: SessionDep) -> dict[str, Any]:
+    """Auslastung (letzte 60 min) und Tokens je Sekunde – Agenten des Command Centers und Claude Code."""
+    return {"agents": load.agent_stats(session), "observed": load.observed_stats(session)}
 
 
 @router.get("/observe/sessions", response_model=list[ObservedSessionRead])
@@ -818,10 +829,23 @@ def orchestrator_delegate(body: DelegateRequest, request: Request, session: Sess
         reason=body.reason,
         project_ref=body.project,
         start=body.start,
+        parent_id=tasks.get(session, body.parent).id if body.parent else None,
     )
     data = orchestrator.summary(session, task)
     data["run_id"] = run.id if run else None
     return data
+
+
+@orch.post("/team-tasks", status_code=201)
+def orchestrator_team_task(body: TeamTaskCreate, session: SessionDep) -> dict[str, Any]:
+    task = orchestrator.create_team_task(
+        session,
+        title=body.title,
+        description=body.description,
+        category=body.category,
+        risk_level=body.risk_level,
+    )
+    return orchestrator.summary(session, task)
 
 
 @orch.post("/route")

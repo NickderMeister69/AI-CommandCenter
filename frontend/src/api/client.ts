@@ -1,4 +1,5 @@
 import type {
+  NetworkStats,
   AgentProfile,
   BenchmarkRun,
   BenchmarkTask,
@@ -201,6 +202,7 @@ export const api = {
   observedSessions: (activeOnly = false) =>
     request<ObservedSession[]>(`/api/observe/sessions${activeOnly ? "?active_only=true" : ""}`),
   observedSession: (id: string) => request<ObservedSessionDetail>(`/api/observe/sessions/${encodeURIComponent(id)}`),
+  networkStats: () => request<NetworkStats>("/api/network/stats"),
   observedUsage: (days = 7) => request<UsageOverview>(`/api/observe/usage?days=${days}`),
 
   claudeAccounts: (refresh = false) => request<ClaudeAccounts>(`/api/claude/accounts${refresh ? "?refresh=true" : ""}`),

@@ -15,7 +15,16 @@ from aicc.domain.task_state import (
     ensure_transition,
     evaluate_gate,
 )
-from aicc.models import Agent, Project, QualityCheck, Task, TaskAssignment, TaskDependency, utcnow
+from aicc.models import (
+    Agent,
+    BenchmarkRun,
+    Project,
+    QualityCheck,
+    Task,
+    TaskAssignment,
+    TaskDependency,
+    utcnow,
+)
 from aicc.schemas import (
     AssignmentCreate,
     CheckCreate,
@@ -77,9 +86,16 @@ def _open_dependency_count(session: Session, task_id: str) -> int:
 
 
 def list_tasks(
-    session: Session, *, status: TaskStatus | None = None, agent_id: str | None = None, limit: int = 500
+    session: Session,
+    *,
+    status: TaskStatus | None = None,
+    agent_id: str | None = None,
+    limit: int = 500,
+    include_benchmark: bool = False,
 ) -> list[Task]:
     stmt = select(Task).order_by(Task.created_at.desc())
+    if not include_benchmark:  # Benchmark-Läufe sind Messungen, keine Arbeit – eigene Seite „Benchmark“
+        stmt = stmt.where(Task.id.not_in(select(BenchmarkRun.task_id)))
     if status is not None:
         stmt = stmt.where(Task.status == status)
     if agent_id is not None:

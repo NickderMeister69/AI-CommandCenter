@@ -1,6 +1,7 @@
 # ADR 0007 – Agentenkommunikation über den Orchestrator
 
-**Status:** vorgeschlagen · Entscheidung nach Agentbus-Analyse (Phase 3)
+**Status:** beim Transportweg abgelöst durch ADR 0019 (Marker statt MCP-Server für Agenten); der Grundsatz „alle
+Nachrichten über das Command Center“ gilt weiter.
 
 ## Kontext
 CLI-Agenten laufen meist als Batch-Prozesse; eine direkte Live-Verbindung zwischen zwei Agenten gibt es nicht.

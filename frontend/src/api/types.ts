@@ -281,6 +281,35 @@ export interface Health {
 export type ObservedStatus = "active" | "waiting_user" | "idle" | "ended" | "error";
 export type ObservedToolStatus = "running" | "succeeded" | "failed" | "unknown";
 
+/** Auslastung (letzte 60 min) und Durchsatz – nur aus gemessenen Zeiten und Tokens (GET /api/network/stats). */
+export interface LoadStats {
+  load: number;
+  tokens_per_s: number | null;
+  tokens_per_s_recent: number | null;
+}
+
+export interface AgentLoadStats extends LoadStats {
+  runs: number;
+  succeeded: number;
+  failed: number;
+  active: number;
+  working_since: string | null;
+  input_tokens: number;
+  output_tokens: number;
+  tokens_measured_runs: number;
+  cost: number | null;
+  currency: string | null;
+}
+
+export interface ObservedLoadStats extends LoadStats {
+  api_seconds: number;
+}
+
+export interface NetworkStats {
+  agents: Record<string, AgentLoadStats>;
+  observed: Record<string, ObservedLoadStats>;
+}
+
 export interface ObservedAgent {
   agent_id: string;
   agent_type: string;

@@ -22,7 +22,7 @@ from aicc.api.security import LocalOnlyMiddleware
 from aicc.config import Settings, get_settings
 from aicc.db import make_engine, make_session_factory, run_migrations
 from aicc.runner.manager import RunManager
-from aicc.services import agents, benchmark, claude_accounts, observe
+from aicc.services import agents, benchmark, claude_accounts, observe, team
 from aicc.services.errors import ServiceError
 from aicc.services.events import EventHub, install_publish_hooks
 
@@ -50,6 +50,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     install_publish_hooks(session_factory, hub)
     runner = RunManager(session_factory, settings)
     runner.after_run.append(lambda session: benchmark.advance(session, runner))
+    runner.after_run.append(lambda session: team.advance(session, runner))
     hook_token = observe.load_or_create_token(settings.hook_token_file)
 
     @asynccontextmanager

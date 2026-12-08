@@ -112,6 +112,13 @@ def _full_session(client: TestClient, capture: str = "full") -> None:
         assert _hook(client, step, capture=capture) == 204
 
 
+def test_subagent_stop_without_start_creates_no_worker(client: TestClient) -> None:
+    _full_session(client)
+    before = len(_detail(client)["agents"])
+    assert _hook(client, {"hook_event_name": "SubagentStop", "agent_id": "intern-1"}) == 204
+    assert len(_detail(client)["agents"]) == before  # kein leerer „Subagent“-Knoten
+
+
 def test_full_session_builds_agent_tree(client: TestClient) -> None:
     _full_session(client)
     d = _detail(client)

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api/client";
+import type { AgentLoadStats, LoadStats, NetworkStats } from "../api/types";
 import { totalOf } from "../claude";
 import { Cost, UsageBar } from "../components/TokenMeter";
 import { Badge, Empty, ErrorBox, PageHeader } from "../components/ui";
@@ -41,6 +42,16 @@ const colorVar = (i: number) => (i < 0 ? "var(--core-2)" : `var(--b${i + 1})`);
 const clip = (t: string, max: number) => (t.length > max ? `${t.slice(0, max - 1)}…` : t);
 const isLive = (s: NodeState) => s === "active" || s === "waiting";
 const isFaded = (s: NodeState) => s === "ended" || s === "offline";
+const pctOf = (v: number) => `${Math.round(v * 100)} %`;
+const rateOf = (v: number | null) => (v === null ? "–" : `${v.toLocaleString("de-DE")} Tokens/s`);
+
+/** Messwerte zu einem Knoten: Command-Center-Agent per ID, Claude Code per „Sitzung:Agent“ (Sitzung = Haupt-Agent). */
+function statOf(n: MindNode, stats: NetworkStats | undefined): (LoadStats & Partial<AgentLoadStats>) | undefined {
+  if (!stats) return undefined;
+  if (n.ccAgent) return stats.agents[n.ccAgent.id];
+  if (n.session) return stats.observed[`${n.session.id}:${n.agent?.agent_id ?? "main"}`];
+  return undefined;
+}
 
 // ------------------------------------------------------------------ Zeichenelemente
 
@@ -209,7 +220,7 @@ function OrbIcon({ kind }: { kind: MindNode["kind"] }) {
   );
 }
 
-function Orb({ n, selected, accountLabel }: { n: MindNode; selected: boolean; accountLabel: string }) {
+function Orb({ n, selected, accountLabel, stat }: { n: MindNode; selected: boolean; accountLabel: string; stat?: LoadStats }) {
   const c = colorVar(n.color);
   const st = stateInfo[n.state];
   return (
@@ -228,6 +239,12 @@ function Orb({ n, selected, accountLabel }: { n: MindNode; selected: boolean; ac
         <tspan fill={c}>{clip(accountLabel, 14)}</tspan>
         {n.tokens > 0 && <tspan className="tnum fill-slate-400">{`  ${formatCompact(n.tokens)} Tokens`}</tspan>}
       </text>
+      {stat && (
+        <text y={ORB_R + 50} textAnchor="middle" className="tnum fill-slate-400 text-[10.5px]">
+          {`${pctOf(stat.load)} ausgelastet`}
+          {stat.tokens_per_s !== null && ` · ${stat.tokens_per_s.toLocaleString("de-DE")} Tok/s`}
+        </text>
+      )}
     </g>
   );
 }
@@ -279,12 +296,14 @@ function Canvas({
   selected,
   onSelect,
   working,
+  stats,
 }: {
   map: MindMap;
   accounts: AccountInfo[];
   selected: string | null;
   onSelect: (id: string | null) => void;
   working: number;
+  stats?: NetworkStats;
 }) {
   const [view, setView] = useState<View>({ k: 1, x: 0, y: 0 });
   const drag = useRef<{ x: number; y: number; vx: number; vy: number; moved: boolean } | null>(null);
@@ -382,7 +401,7 @@ function Canvas({
               className="cursor-pointer outline-none"
             >
               <title>{`${n.label}${n.sublabel ? ` – ${n.sublabel}` : ""}`}</title>
-              {n.depth === 1 ? <Orb n={n} selected={selected === n.id} accountLabel={accountOf(n)} /> : <Pill n={n} selected={selected === n.id} />}
+              {n.depth === 1 ? <Orb n={n} selected={selected === n.id} accountLabel={accountOf(n)} stat={statOf(n, stats)} /> : <Pill n={n} selected={selected === n.id} />}
             </g>
           ))}
       </svg>
@@ -427,7 +446,8 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-function Details({ n, all, links }: { n: MindNode; all: MindNode[]; links: NetLink[] }) {
+function Details({ n, all, links, stats }: { n: MindNode; all: MindNode[]; links: NetLink[]; stats?: NetworkStats }) {
+  const stat = statOf(n, stats);
   const children = all.filter((x) => x.parent === n.id);
   const byId = new Map(all.map((x) => [x.id, x]));
   const outgoing = links.filter((l) => l.from === n.id);
@@ -501,6 +521,45 @@ function Details({ n, all, links }: { n: MindNode; all: MindNode[]; links: NetLi
 
       {n.agent?.last_message && <p className="text-sm text-slate-400">„{n.agent.last_message}“</p>}
 
+      {stat && (
+        <div className="space-y-2 border-t border-slate-800 pt-3" aria-label="Leistung">
+          <p className="flex items-baseline justify-between text-sm">
+            <span className="text-slate-500">Auslastung (letzte 60 min)</span>
+            <span className="tnum font-display text-xl font-semibold text-slate-50">{pctOf(stat.load)}</span>
+          </p>
+          <div className="h-1.5 overflow-hidden rounded-full bg-slate-800" role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(stat.load * 100)} aria-label="Auslastung">
+            <div className="h-full rounded-full bg-amber-400" style={{ width: pctOf(stat.load).replace(" ", "") }} />
+          </div>
+          <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 text-sm">
+            <Row label="Durchsatz">{rateOf(stat.tokens_per_s)}</Row>
+            <Row label="Letzte 60 min">{rateOf(stat.tokens_per_s_recent)}</Row>
+            {stat.runs !== undefined && (
+              <>
+                <Row label="Läufe">
+                  {formatInt(stat.runs)} ({formatInt(stat.succeeded ?? 0)} ok, {formatInt(stat.failed ?? 0)} nicht ok
+                  {stat.active ? `, ${stat.active} aktiv` : ""})
+                </Row>
+                {stat.working_since && <Row label="Arbeitet seit">{formatTime(stat.working_since)}</Row>}
+                <Row label="Tokens">
+                  {formatInt((stat.input_tokens ?? 0) + (stat.output_tokens ?? 0))} ({formatInt(stat.input_tokens ?? 0)} ein,{" "}
+                  {formatInt(stat.output_tokens ?? 0)} aus)
+                </Row>
+                {stat.cost !== null && stat.cost !== undefined && (
+                  <Row label="Kosten">
+                    {stat.cost.toLocaleString("de-DE")} {stat.currency}
+                  </Row>
+                )}
+              </>
+            )}
+          </dl>
+          <p className="text-xs text-slate-500">
+            {n.ccAgent
+              ? "Durchsatz: Ausgabe-Tokens je Sekunde Laufzeit (inkl. Laden des Modells)."
+              : "Durchsatz: Ausgabe-Tokens je Sekunde API-Aufrufzeit laut Claude Code."}
+          </p>
+        </div>
+      )}
+
       {usage && usage.api_request_count > 0 && (
         <div className="space-y-2 border-t border-slate-800 pt-3">
           <p className="flex items-baseline justify-between text-sm">
@@ -565,6 +624,7 @@ export function Network() {
   const sessions = useLiveQuery(() => api.observedSessions(activeOnly), [activeOnly]);
   const agents = useLiveQuery(api.agents);
   const tasks = useLiveQuery(() => api.tasks());
+  const stats = useLiveQuery(api.networkStats);
 
   const { map, net } = useMemo(() => {
     const built = buildNetwork(accounts.data, sessions.data ?? [], agents.data ?? [], tasks.data ?? []);
@@ -607,7 +667,7 @@ export function Network() {
               </Empty>
             </div>
           ) : (
-            <Canvas map={map} accounts={net.accounts} selected={selected} onSelect={setSelected} working={working} />
+            <Canvas map={map} accounts={net.accounts} selected={selected} onSelect={setSelected} working={working} stats={stats.data ?? undefined} />
           )}
           <div className="border-t border-slate-800/70 px-4 py-3">
             <Legend />
@@ -626,7 +686,7 @@ export function Network() {
             >
               ✕
             </button>
-            <Details n={current} all={placed} links={map.links} />
+            <Details n={current} all={placed} links={map.links} stats={stats.data ?? undefined} />
           </aside>
           )}
         </section>

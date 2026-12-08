@@ -214,6 +214,7 @@ def test_mcp_tools_are_listed(client: TestClient) -> None:
         "review_task",
         "request_approval",
         "route_task",
+        "create_team_task",
     }
 
 

@@ -440,3 +440,13 @@ def test_correction_rate_counts_rejected_reviews_of_real_tasks(
     research = _profile(client, agent["id"], "research")
     assert (research["corrected"], research["finished"]) == (1, 3)
     assert _profile(client, agent["id"], "documentation")["finished"] == 0
+
+
+def test_task_list_hides_benchmark_tasks(client: TestClient, fake: FakeOllama, bench_dir: Path) -> None:
+    fake.chunks = ["Netzwerk"]
+    agent = _agent(client, fake)
+    client.post("/api/benchmark/runs", json={"agent_id": agent["id"]})
+    run = _wait(client, 1)[0]
+    assert run["status"] == "failed"  # zählt im Dashboard nicht als Problem
+    assert run["task_id"] not in {t["id"] for t in client.get("/api/tasks").json()}
+    assert run["task_id"] in {t["id"] for t in client.get("/api/tasks?include_benchmark=true").json()}

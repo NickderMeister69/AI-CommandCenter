@@ -165,6 +165,22 @@ def build_server(backend: Backend | None = None) -> Any:
         )
         return result
 
+    @server.tool(
+        description="Legt eine gemeinsame Oberaufgabe an (Team-Bereich). Danach Teilaufgaben mit "
+        "delegate_task(parent=task_id) an verschiedene Agenten geben: Sie sehen sich gegenseitig, können "
+        "einander fragen (FRAGE an/ANTWORT an) und Erkenntnisse teilen; Rückfragen starten automatisch "
+        "einen Lauf beim Gefragten (begrenzt). get_task auf die Oberaufgabe zeigt Teilaufgaben und Austausch."
+    )
+    async def create_team_task(
+        title: str, description: str = "", category: str = "research", risk_level: str = "low"
+    ) -> dict[str, Any]:
+        result: dict[str, Any] = await call(
+            "POST",
+            "/api/orchestrator/team-tasks",
+            {"title": title, "description": description, "category": category, "risk_level": risk_level},
+        )
+        return result
+
     @server.tool(description="Installierte lokale Modelle (Ollama) mit Größe und Parametern.")
     async def list_local_models() -> dict[str, Any]:
         return {"models": await call("GET", "/api/adapters/ollama/models")}
@@ -194,7 +210,9 @@ def build_server(backend: Backend | None = None) -> Any:
         "wait_seconds (0–600): so lange auf das Ergebnis warten; danach mit get_task nachsehen. "
         "category: research, documentation, log_analysis, programming, debugging, architecture, testing, "
         "automation, other. Bei Agenten, die in einem Ordner arbeiten, project angeben. Für gesperrte "
-        "Kategorien (siehe status → freigaben) wird die Delegation abgelehnt."
+        "Kategorien (siehe status → freigaben) wird die Delegation abgelehnt. parent: task_id einer "
+        "Oberaufgabe aus create_team_task – dann sehen sich die Agenten als Team und können einander "
+        "Fragen stellen."
     )
     async def delegate_task(
         agent: str,
@@ -204,6 +222,7 @@ def build_server(backend: Backend | None = None) -> Any:
         reason: str = "Von Claude Code delegiert",
         project: str | None = None,
         wait_seconds: int = 120,
+        parent: str | None = None,
     ) -> dict[str, Any]:
         data = await call(
             "POST",
@@ -216,6 +235,7 @@ def build_server(backend: Backend | None = None) -> Any:
                 "reason": reason,
                 "project": project,
                 "start": True,
+                "parent": parent,
             },
         )
         return await _wait(data["task_id"], max(0, min(600, wait_seconds)), data)

@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
@@ -31,6 +31,8 @@ class FakeOllama:
         self.active = 0
         self.max_active = 0
         self.requests: list[dict[str, Any]] = []
+        # optional: Antwort je Anfrage (z. B. je Modell oder Inhalt) statt fester chunks
+        self.reply: Callable[[dict[str, Any]], list[str]] | None = None
         self._lock = threading.Lock()
         fake = self
 
@@ -85,7 +87,7 @@ class FakeOllama:
                     self.send_response(200)
                     self.send_header("Content-Type", "application/x-ndjson")
                     self.end_headers()
-                    for c in fake.chunks:
+                    for c in fake.reply(body) if fake.reply else fake.chunks:
                         time.sleep(fake.delay)
                         part = {
                             "model": body["model"],

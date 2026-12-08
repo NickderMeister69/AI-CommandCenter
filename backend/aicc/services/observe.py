@@ -277,6 +277,18 @@ def ingest(db: Session, payload: dict[str, Any], *, account: str, capture: Captu
         raise ValidationFailedError("hook_event_name und session_id sind erforderlich.")
     full = capture is CaptureLevel.FULL
     obs = _session(db, payload, account, capture)
+    stray = payload.get("agent_id")
+    if event == "SubagentStop" and stray and db.get(ObservedAgent, (obs.id, str(stray))) is None:
+        # Stopp ohne Start und ohne Werkzeugaufruf: interner Helfer von Claude Code (z. B. am Antwortende),
+        # kein Worker – nur protokollieren, keinen Knoten anlegen.
+        events.record(
+            db,
+            "observed.SubagentStop",
+            actor_kind=ActorKind.AGENT,
+            data={"observed_session_id": obs.id, "observed_agent_id": str(stray), "without_start": True},
+        )
+        db.commit()
+        return event
     agent = _agent(db, obs, payload)
     main = agent if agent.agent_id == MAIN_AGENT else _agent(db, obs, {})
     detail: dict[str, Any] = {}

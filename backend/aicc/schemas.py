@@ -620,6 +620,14 @@ class DelegateRequest(BaseModel):
     reason: str = Field(default="Von Claude Code delegiert", min_length=3, max_length=2000)
     project: str | None = Field(default=None, max_length=200)
     start: bool = True
+    parent: str | None = Field(default=None, max_length=36, description="Oberaufgabe (gemeinsamer Bereich)")
+
+
+class TeamTaskCreate(BaseModel):
+    title: str = Field(min_length=1, max_length=300)
+    description: str = Field(default="", max_length=50_000)
+    category: TaskCategory = TaskCategory.RESEARCH
+    risk_level: RiskLevel = RiskLevel.LOW
 
 
 class RouteRequest(BaseModel):

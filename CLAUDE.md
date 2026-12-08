@@ -58,7 +58,8 @@ Orchestrator ist die laufende Claude-Code-Sitzung (mit `aicc`-Werkzeugen); der A
 MCP-Werkzeuge (ADR 0014) und kann selbst nicht weiterdelegieren.
 
 ## Offene Punkte laut Projektanweisung (Abgleich 08.12.2026)
-- Echte Agent-zu-Agent-Kommunikation (Rückfragen zwischen Agenten) – bisher nur sternförmig über den Orchestrator.
+- Agent-zu-Agent-Kommunikation steht (ADR 0019, `create_team_task` + `delegate_task(parent=…)`); offen: belegen,
+  wie zuverlässig die Modelle die Marker nutzen.
 - Benchmark: Text- und Code-Aufgaben (versteckte Tests, Mutanten) und Korrekturquote stehen (ADR 0017); offen ist,
   die Korrekturquote in die Stufen einfließen zu lassen.
 - Orchestrator-Policy: Empfehlung über `route_task` (ADR 0018); offen sind Kosten/Laufzeit als Faktor.

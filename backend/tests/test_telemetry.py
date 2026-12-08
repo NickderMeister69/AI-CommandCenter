@@ -252,7 +252,8 @@ def test_old_sessions_are_not_listed_as_open(client: TestClient) -> None:
 
     from aicc.models import ObservedSession, utcnow
 
-    assert _post(client, _export(_api_request("o1"))) == 200
+    # aktueller Zeitstempel: ein fester wäre nach 12 h nicht mehr "offen"
+    assert _post(client, _export(_api_request("o1", **{"event.timestamp": utcnow().isoformat()}))) == 200
     assert [s["id"] for s in client.get("/api/observe/sessions", params={"active_only": True}).json()] == [
         SID
     ]

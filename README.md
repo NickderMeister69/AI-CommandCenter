@@ -17,7 +17,7 @@ nachvollziehbarer Kommunikation, Qualitätsgate und ehrlichem Verbrauchsmonitori
 | Nachrichten im Aufgabenkontext, Ereignisprotokoll, WebSocket-Livestrom | ✅ |
 | Verbrauchsdaten mit Herkunftskennzeichnung | ✅ Claude Code: Tokens je Sitzung, Agent, Konto, Modell und Tag über OpenTelemetry (ADR 0011); eigene Läufe: noch keine Datenquelle |
 | Frontend: Dashboard, Agentennetz, Claude Code (Sitzungen und Konten), Live Monitor, Aufgaben, Agenten, Projekte, Verbrauch; dunkles, futuristisches Design (Nachtblau, Glasflächen, Leuchtfarben) | ✅ 50 Tests, tsc, ESLint, Build; Browser-Durchläufe gegen echtes Backend (Desktop und Handybreite) |
-| **Agentennetz (Mindmap):** „Du“ als leuchtender Kern, jede Sitzung bzw. jeder Command-Center-Agent als Kugel auf einer Umlaufbahn (Farbe = Konto), Worker (Subagenten) bzw. Aufgaben als Kapseln daneben; live animiert, Tokens am Knoten, Details per Klick, Zoomen und Verschieben | ✅ aus den gemeldeten Daten, nichts simuliert; Delegationen von Claude Code als fließende Linien Sitzung → Agent |
+| **Agentennetz (Mindmap):** „Du“ als leuchtender Kern, jede Sitzung bzw. jeder Command-Center-Agent als Kugel auf einer Umlaufbahn (Farbe = Konto), Worker (Subagenten) bzw. Aufgaben als Kapseln daneben; live animiert, Tokens, Auslastung (60 min) und Tokens/s am Knoten, Details per Klick, Zoomen und Verschieben | ✅ aus den gemeldeten Daten, nichts simuliert; Delegationen von Claude Code als fließende Linien Sitzung → Agent |
 | **Claude Code live:** normal gestartete Claude-Code-Sitzungen (auch zwei Konten) mit Haupt-Agent, Subagenten, Werkzeugen, Freigaben live | ✅ über offizielle HTTP-Hooks (ADR 0010); mit echtem Claude Code noch ungetestet |
 | **Konten:** angemeldetes Konto (E-Mail) sehen, Standardkonto per Klick wechseln, Claude Code mit Konto starten, Anbindung per Klick einrichten | ✅ über `claude auth status`, `CLAUDE_CONFIG_DIR` (ADR 0011); unter Windows noch ungetestet |
 | Projekte mit Arbeitsordner und Prüfbefehlen | ✅ |
@@ -121,7 +121,7 @@ Schreibende Anfragen brauchen den Header `X-AICC-Client` (Schutz vor fremden Web
 | GET | `/api/benchmark/tasks` · `/api/benchmark/profiles` | Benchmark-Aufgaben · Stufen und Erfolgsquoten je Agent × Kategorie |
 | GET/POST | `/api/benchmark/runs` | Benchmark-Läufe auflisten / einreihen (Agent, Kategorie, Wiederholungen) |
 | GET/POST | `/api/projects` · GET/PATCH `/api/projects/{id}` | Projekte (Arbeitsordner, Prüfbefehle) |
-| GET/POST | `/api/tasks` | Aufgaben |
+| GET/POST | `/api/tasks` | Aufgaben (Benchmark-Läufe nur mit `?include_benchmark=true`) |
 | GET/PATCH | `/api/tasks/{id}` | Detail inkl. Zuweisungen und Prüfungen / Ändern (mit `expected_version`) |
 | POST | `/api/tasks/{id}/assignments` | Agent zuweisen – Begründung ist Pflicht |
 | POST | `/api/tasks/{id}/transition` | Statuswechsel (Zustandsautomat, Gate) |
@@ -140,6 +140,7 @@ Schreibende Anfragen brauchen den Header `X-AICC-Client` (Schutz vor fremden Web
 | GET | `/api/events` | Ereignisprotokoll (`after_id`, `task_id`, `agent_id`) |
 | GET | `/api/usage/summary` | Verbrauch je Agent mit Herkunft |
 | POST | `/api/observe/claude-code` | Empfang der Claude-Code-Hooks (Token erforderlich) |
+| GET | `/api/network/stats` | Auslastung (letzte 60 min) und Tokens je Sekunde je Agent, nur aus gemessenen Zeiten |
 | GET | `/api/observe/sessions` · `/api/observe/sessions/{id}` | Beobachtete Sitzungen mit Agenten, Werkzeugaufrufen, Verbrauch und Delegationen |
 | GET | `/api/observe/usage?days=7` | Claude-Code-Verbrauch gesamt, heute, je Konto, Modell, Tag |
 | POST | `/api/otel/v1/logs` | Empfang der OpenTelemetry-Ereignisse von Claude Code (OTLP/HTTP, JSON) |
@@ -150,6 +151,7 @@ Schreibende Anfragen brauchen den Header `X-AICC-Client` (Schutz vor fremden Web
 | POST | `/api/orchestrator/agents` | Claude Code legt einen lokalen Agenten an (nur Ollama, ohne Rechte) – Header `X-AICC-Orchestrator-Token` |
 | POST/GET | `/api/orchestrator/tasks` · `/api/orchestrator/tasks/{id}` | Aufgabe delegieren (zuweisen + Lauf) / kompakte Sicht |
 | POST | `/api/orchestrator/tasks/{id}/messages` · `/runs` · `/review` | Nachricht als Orchestrator, weiterer Lauf, Review über das Qualitätsgate |
+| POST | `/api/orchestrator/team-tasks` | Gemeinsame Oberaufgabe; Teilaufgaben per `parent` in `/api/orchestrator/tasks` – Agenten fragen einander per Marker (ADR 0019) |
 | POST | `/api/orchestrator/route` | Empfehlung der Orchestrator-Policy: selbst / delegieren / zerlegen / Rückfrage (ADR 0018) |
 | POST | `/api/orchestrator/tasks/{id}/approvals` | Claude Code fragt eine Freigabe an (entscheiden kann nur der Benutzer) |
 | WS | `/ws/events?after_id=` | Live-Ereignisse inkl. Nachladen |

@@ -20,5 +20,6 @@
 | [0016](0016-desktop-app.md) | Desktop-Start als .exe mit Autostart und fester Monitorwahl (links) | angenommen |
 | [0017](0017-benchmark-und-freigabestufen.md) | Benchmark und Freigabestufen je Agent × Kategorie | angenommen |
 | [0018](0018-orchestrator-policy.md) | Orchestrator-Policy: selbst erledigen, delegieren, zerlegen oder Rückfrage | angenommen |
+| [0019](0019-agent-zu-agent-kommunikation.md) | Agent-zu-Agent-Kommunikation über Marker im gemeinsamen Aufgabenbereich | angenommen |
 
 Vorlage: Kontext · Entscheidung · Alternativen · Konsequenzen.
