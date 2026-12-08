@@ -220,7 +220,10 @@ Prüfen und berichten:
    .exe es wieder?
 6. Falls etwas nicht klappt: `backend\data\logs\desktop.log` weitergeben.
 
-Anderer Monitor: `.\scripts\install-autostart.ps1 -Monitor right` (oder `primary`, `0`, `1`, …).
+**Geändert:** Die .exe öffnet kein App-Fenster mehr, sondern den Standardbrowser (http://127.0.0.1:8765). Der
+Autostart (`--autostart`) startet nur das Backend unsichtbar, zusammen mit einem Symbol in der Taskleiste zum Öffnen,
+Ein- und Ausschalten. Die Punkte 1, 3 und 4 oben betreffen deshalb nur noch `python -m aicc desktop` ohne
+`--no-window`.
 Autostart entfernen: `.\scripts\install-autostart.ps1 -Remove`.
 
 ## 10. Worktrees und Freigaben (Stand v0.10.0)

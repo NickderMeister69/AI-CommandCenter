@@ -251,12 +251,15 @@ def _file_logging(settings: Settings) -> None:
     logging.getLogger().addHandler(handler)
 
 
-def run(settings: Settings) -> int:
+def run(settings: Settings, *, show_window: bool = True) -> int:
     _file_logging(settings)
     url = f"http://127.0.0.1:{settings.port}/"
     if backend_running(settings):
-        log.info("Backend läuft bereits – öffne nur das Fenster")
-        log.info(open_window(settings, url))
+        if show_window:
+            log.info("Backend läuft bereits – öffne nur das Fenster")
+            log.info(open_window(settings, url))
+        else:
+            log.info("Backend läuft bereits – nichts zu tun")
         return 0
 
     from aicc.main import create_app
@@ -288,7 +291,10 @@ def run(settings: Settings) -> int:
             log.error("Backend konnte nicht starten (Port %s belegt?)", settings.port)
             return 1
         time.sleep(0.3)
-    log.info(open_window(settings, url))
+    if show_window:
+        log.info(open_window(settings, url))
+    else:
+        log.info("Backend läuft ohne Fenster: %s", url)
     thread.join()  # Backend läuft weiter, bis „Beenden“ gewählt oder der Prozess beendet wird
     log.info("Command Center beendet")
     return 0

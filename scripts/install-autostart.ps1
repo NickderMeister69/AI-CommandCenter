@@ -4,17 +4,17 @@
 
 .DESCRIPTION
     Legt "AI Command Center.lnk" im Autostart-Ordner des aktuellen Benutzers an (shell:startup). Sie startet
-    "AI Command Center.exe" aus dem Projektordner. Das Fenster oeffnet sich maximiert auf dem gewaehlten Monitor
-    (Standard: ganz links). Es werden keine Systemeinstellungen geaendert; -Remove entfernt die Verknuepfung wieder.
+    "AI Command Center.exe --autostart" aus dem Projektordner: Das Backend laeuft unsichtbar, es oeffnet sich kein
+    Fenster, nur das Symbol in der Taskleiste erscheint. Die Oberflaeche ist dann im Browser unter
+    http://127.0.0.1:8765 erreichbar. Es werden keine Systemeinstellungen geaendert; -Remove entfernt die
+    Verknuepfung wieder.
 
 .EXAMPLE
     powershell -ExecutionPolicy Bypass -File .\scripts\install-autostart.ps1
-    powershell -ExecutionPolicy Bypass -File .\scripts\install-autostart.ps1 -Monitor right
     powershell -ExecutionPolicy Bypass -File .\scripts\install-autostart.ps1 -Remove
 #>
 [CmdletBinding()]
 param(
-    [ValidatePattern('^(left|right|primary|\d{1,2})$')] [string]$Monitor = 'left',
     [switch]$Remove
 )
 
@@ -41,9 +41,9 @@ $shell = New-Object -ComObject WScript.Shell
 $shortcut = $shell.CreateShortcut($link)
 $shortcut.TargetPath = $exe
 $shortcut.WorkingDirectory = $RepoRoot
-$shortcut.Arguments = "--monitor $Monitor"
+$shortcut.Arguments = '--autostart'
 $shortcut.IconLocation = "$exe,0"
-$shortcut.Description = 'AI Command Center - startet bei der Anmeldung'
+$shortcut.Description = 'AI Command Center - startet bei der Anmeldung unsichtbar'
 $shortcut.Save()
-Write-Ok "Verknuepfung angelegt: $link (Monitor: $Monitor)"
-Write-Host '    Ab der naechsten Anmeldung oeffnet sich das Command Center automatisch.'
+Write-Ok "Verknuepfung angelegt: $link"
+Write-Host '    Ab der naechsten Anmeldung laeuft das Command Center im Hintergrund: http://127.0.0.1:8765'

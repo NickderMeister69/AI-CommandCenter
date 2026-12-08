@@ -113,6 +113,15 @@ def test_run_only_opens_window_when_backend_already_runs(
     assert (tmp_path / "logs" / "desktop.log").exists()
 
 
+def test_run_without_window_opens_nothing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    opened: list[str] = []
+    monkeypatch.setattr(desktop, "backend_running", lambda settings, timeout=1.5: True)
+    monkeypatch.setattr(desktop, "open_window", lambda settings, url: opened.append(url) or "ok")
+    settings = Settings(runs_dir=str(tmp_path / "runs"), hook_token_file=str(tmp_path / "t"))
+    assert desktop.run(settings, show_window=False) == 0
+    assert opened == []
+
+
 def test_run_refuses_without_built_ui(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(desktop, "backend_running", lambda settings, timeout=1.5: False)
     settings = Settings(

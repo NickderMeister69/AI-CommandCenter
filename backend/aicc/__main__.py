@@ -104,6 +104,9 @@ def main(argv: list[str] | None = None) -> int:
         "desktop", help="Backend starten und als App-Fenster öffnen (für die .exe/Autostart)"
     )
     desk.add_argument("--monitor", help="left (Standard), right, primary oder Nummer von links (0, 1, …)")
+    desk.add_argument(
+        "--no-window", action="store_true", help="nur das Backend starten, kein Fenster (Aufruf im Browser)"
+    )
     hooks = sub.add_parser("hooks", help="Claude-Code-Anbindung (Hooks + Telemetrie) verwalten")
     hooks.add_argument("action", choices=["install", "uninstall", "status"])
     hooks.add_argument("--config-dir", help="Claude-Code-Konfigurationsordner (Standard: ~/.claude)")
@@ -134,7 +137,7 @@ def main(argv: list[str] | None = None) -> int:
 
         if args.monitor:
             settings = settings.model_copy(update={"desktop_monitor": args.monitor})
-        return run_desktop(settings)
+        return run_desktop(settings, show_window=not args.no_window)
 
     if args.command == "mcp":
         from aicc.mcp_server import run_stdio

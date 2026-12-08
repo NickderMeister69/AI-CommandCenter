@@ -8,17 +8,15 @@
        .NET Framework 4.x, der auf jedem Windows 10/11 vorhanden ist. Es wird nichts heruntergeladen.
     3. Mit -Autostart: Verknuepfung im Autostart-Ordner, damit das Command Center bei der Anmeldung startet.
 
-    Die .exe startet das Backend ohne Konsolenfenster und oeffnet die Oberflaeche als eigenes App-Fenster
-    (Microsoft Edge im App-Modus) - standardmaessig maximiert auf dem Monitor ganz links.
+    Die .exe startet das Backend unsichtbar, zeigt ein Symbol in der Taskleiste (Oeffnen, Ein-/Ausschalten)
+    und oeffnet die Oberflaeche im Standardbrowser (http://127.0.0.1:8765).
 
 .EXAMPLE
     powershell -ExecutionPolicy Bypass -File .\scripts\build-exe.ps1 -Autostart
-    powershell -ExecutionPolicy Bypass -File .\scripts\build-exe.ps1 -Autostart -Monitor right
 #>
 [CmdletBinding()]
 param(
-    [switch]$Autostart,
-    [ValidatePattern('^(left|right|primary|\d{1,2})$')] [string]$Monitor = 'left'
+    [switch]$Autostart
 )
 
 . (Join-Path $PSScriptRoot '_common.ps1')
@@ -41,7 +39,7 @@ $launcherDir = Join-Path $RepoRoot 'tools\launcher'
 $exe = Join-Path $RepoRoot 'AI Command Center.exe'
 Invoke-Checked -WorkingDirectory $launcherDir -Exe $csc -Arguments @(
     '/nologo', '/codepage:65001', '/optimize+', '/target:winexe',
-    '/reference:System.Windows.Forms.dll',
+    '/reference:System.Windows.Forms.dll', '/reference:System.Drawing.dll',
     "/win32icon:$(Join-Path $launcherDir 'aicc.ico')",
     "/out:$exe",
     (Join-Path $launcherDir 'AiccLauncher.cs')
@@ -49,7 +47,7 @@ Invoke-Checked -WorkingDirectory $launcherDir -Exe $csc -Arguments @(
 Write-Ok "Erstellt: $exe"
 
 if ($Autostart) {
-    & (Join-Path $PSScriptRoot 'install-autostart.ps1') -Monitor $Monitor
+    & (Join-Path $PSScriptRoot 'install-autostart.ps1')
 }
 
 Write-Host ''

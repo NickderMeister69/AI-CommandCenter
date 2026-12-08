@@ -29,7 +29,7 @@ nachvollziehbarer Kommunikation, Qualitätsgate und ehrlichem Verbrauchsmonitori
 | **Claude Code steuert Agenten (MCP-Server `aicc`):** lokale Agenten anlegen, Aufgaben delegieren, Ergebnis lesen, Nachrichten senden, Review mit Qualitätsgate | ✅ ADR 0013; Einrichtung per Klick bzw. `install-claude-hooks.ps1`; mit echtem Claude Code noch nicht |
 | **Claude Code als Agent:** Das Command Center startet Claude Code im Projektordner, Werkzeuge nur nach Berechtigungen (Rest verweigert, keine MCP-Werkzeuge), Konto wählbar, Live-Protokoll (Text, Werkzeuge, Subagenten), Tokens und geschätzte Kosten, Grenzen für Schritte und Kosten | ✅ ADR 0014; gegen gekennzeichneten Test-Prozess getestet, mit echtem Claude Code noch nicht |
 | **Git-Worktree je schreibender Aufgabe:** Agenten mit Schreibrechten arbeiten auf eigenem Branch in eigenem Ordner; Änderungen und Diff in der Aufgabe sichtbar; Übernehmen (Merge) und Verwerfen nur nach deiner Freigabe – Claude Code kann anfragen, aber nicht freigeben | ✅ ADR 0015; mit echtem Git getestet (inkl. Konflikt) |
-| **Desktop-App:** `AI Command Center.exe` startet Backend ohne Konsole und öffnet die Oberfläche als App-Fenster maximiert auf dem linken Monitor; Autostart bei der Anmeldung; „Command Center beenden …“ in der Seitenleiste | ✅ ADR 0016; Oberfläche vom Backend im Browser geprüft, Starter kompiliert; Fensterplatzierung unter Windows noch ungetestet |
+| **Desktop-App:** `AI Command Center.exe` startet Backend ohne Konsole und öffnet die Oberfläche im Standardbrowser; Autostart bei der Anmeldung unsichtbar ohne Fenster; Symbol in der Taskleiste zum Öffnen, Ein- und Ausschalten; „Command Center beenden …“ in der Seitenleiste | ✅ ADR 0016; Starter unter Windows 11 kompiliert, Start und Ein-/Ausschalten geprüft; Fensterplatzierung unter Windows noch ungetestet |
 | Agenten-Adapter | 🟡 allgemeiner CLI-Adapter, Claude Code und Ollama; Codex, OpenCode, Kiro folgen |
 
 Es gibt **keine simulierten Agenten**. Was nicht angebunden ist, wird als nicht verfügbar angezeigt.
@@ -45,9 +45,10 @@ powershell -ExecutionPolicy Bypass -File .\scripts\setup.ps1 -InstallMissing   #
 powershell -ExecutionPolicy Bypass -File .\scripts\build-exe.ps1 -Autostart     # baut "AI Command Center.exe" + Autostart
 ```
 
-Danach startet das Command Center bei jeder Anmeldung und öffnet sich maximiert auf dem **linken Monitor**
-(anderer Monitor: `-Monitor right`, `-Monitor primary` oder Nummer von links). Doppelklick auf die .exe öffnet das
-Fenster erneut. Beenden: unten in der Seitenleiste „Command Center beenden …“.
+Danach läuft das Command Center ab jeder Anmeldung **unsichtbar im Hintergrund**, ohne Fenster. Aufrufen im Browser:
+**http://127.0.0.1:8765** (nur auf diesem PC). Doppelklick auf die .exe öffnet diese Adresse im Standardbrowser.
+**Taskleiste:** Das Symbol unten rechts (ggf. unter „^“) öffnet per Doppelklick den Browser; Rechtsklick bietet
+Einschalten, Ausschalten und Beenden. Beenden geht auch unten in der Seitenleiste „Command Center beenden …“.
 Autostart entfernen: `.\scripts\install-autostart.ps1 -Remove`.
 
 **Für die Entwicklung (zwei Konsolenfenster, Oberfläche mit Hot-Reload):**
@@ -72,8 +73,8 @@ Voraussetzungen: Node.js ≥ 22.12, Git; uv und Python 3.12 installiert `setup.p
 | `scripts/setup.ps1` | Voraussetzungen prüfen, Abhängigkeiten exakt nach Lockfiles installieren, Datenbank migrieren |
 | `scripts/check.ps1` | Backend: pytest, ruff, ruff format, mypy · Frontend: tsc, ESLint, Vitest, Build – Exitcode 0 nur wenn alles grün |
 | `scripts/start.ps1` | Backend und Frontend in eigenen Fenstern starten (Entwicklung) |
-| `scripts/build-exe.ps1` | Oberfläche bauen und `AI Command Center.exe` erzeugen (`-Autostart`, `-Monitor left`) |
-| `scripts/install-autostart.ps1` | Start bei der Windows-Anmeldung einrichten/entfernen (`-Monitor`, `-Remove`) |
+| `scripts/build-exe.ps1` | Oberfläche bauen und `AI Command Center.exe` erzeugen (`-Autostart`) |
+| `scripts/install-autostart.ps1` | Start bei der Windows-Anmeldung einrichten/entfernen (`-Remove`); startet unsichtbar mit `--autostart` |
 | `scripts/install-claude-hooks.ps1` | Claude-Code-Anbindung je Konto einrichten/entfernen: Hooks, Telemetrie, MCP-Server `aicc` (mit Sicherungskopie; `-NoTelemetry`, `-NoMcp`) |
 | `scripts/init-git.ps1` | Repository anlegen, erster Commit nur nach grünen Prüfungen, Secret-Dateien werden blockiert, Push optional |
 | `tools/inventory/Invoke-AiccInventory.ps1` | Read-only-Inventur (CLIs, Versionen, MCP-Konfigurationen ohne Secrets, Ollama, GPU, Agentbus) |
