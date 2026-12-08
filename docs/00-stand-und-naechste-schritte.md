@@ -15,17 +15,17 @@ Dieses Dokument ist der Einstiegspunkt: Was ist erledigt, was ist geprüft, was 
 | Architektur | System, Module, Datenmodell, Adapter, Kommunikation, Aufgaben, Rechte, Gate → `03-architektur.md` + ADR 0001–0016 | – |
 | Benchmark-Konzept | Aufbau, Kategorien, Kennzahlen, Freigabestufen → `04-benchmark-konzept.md` | – |
 | Umsetzungsplan | Phasen mit Zielen, Tests, Abnahme, Risiken → `05-umsetzungsplan.md` | – |
-| Backend | Agenten, Aufgaben, Zuweisung mit Begründung, Zustandsautomat, Qualitätsgate, Prüfungen, Nachrichten, Ereignisse, WebSocket, Verbrauch mit Herkunft, Secret-Guard, Migrationen, JSON-Logs | ✅ 266 Tests, ruff, mypy strict – Linux, Python 3.10 + 3.12 |
+| Backend | Agenten, Aufgaben, Zuweisung mit Begründung, Zustandsautomat, Qualitätsgate, Prüfungen, Nachrichten, Ereignisse, WebSocket, Verbrauch mit Herkunft, Secret-Guard, Migrationen, JSON-Logs | ✅ 267 Tests, ruff, mypy strict – Linux, Python 3.10 + 3.12; Windows 11, Python 3.12 |
 | Claude Code live (ADR 0010) | Normal gestartete Claude-Code-Sitzungen über offizielle HTTP-Hooks: Haupt-Agent, Subagenten, Werkzeuge, Freigaben live; zwei Konten; Erfassungsstufe je Konto; Installationsbefehl mit Sicherungskopie | ✅ Vertrag Installation ↔ Backend ↔ UI getestet (dokumentationsgetreue Testdaten); **mit echtem Claude Code noch nicht** |
 | Claude-Code-Konten und Verbrauch (ADR 0011) | Angemeldetes Konto (E-Mail), Standardkonto per Klick wechseln, Claude Code mit Konto starten, Anbindung per Klick; Tokens und geschätzte Kosten je Sitzung, Agent, Konto, Modell, Tag über OpenTelemetry | ✅ Backend und UI mit dokumentationsgetreuen Testdaten; **Kontowechsel/Starten unter Windows und echte Telemetrie noch nicht** |
-| Lokale Modelle (ADR 0012) | Ollama als Agent: Modellauswahl aus `/api/tags`, Rolle, Läufe ohne Projekt und ohne Shell-Recht, Live-Ausgabe, Tokens laut Ollama, Kosten 0 EUR, GPU-Warteschlange | ✅ gegen Ollama-Test-Server (Protokoll laut Doku); **mit echtem Ollama noch nicht** |
+| Lokale Modelle (ADR 0012) | Ollama als Agent: Modellauswahl aus `/api/tags`, Rolle, Läufe ohne Projekt und ohne Shell-Recht, Live-Ausgabe, Tokens laut Ollama, Kosten 0 EUR, GPU-Warteschlange | ✅ gegen Ollama-Test-Server (Protokoll laut Doku); ✅ mit echtem Ollama 0.40.18 unter Windows (Aufgabe delegiert, gelaufen, abgenommen) |
 | Claude Code steuert Agenten (ADR 0013) | MCP-Server `aicc`: lokale Agenten anlegen, Aufgaben delegieren, Ergebnis lesen, Nachrichten, Review über das Qualitätsgate; Einrichtung per Klick / Skript (`claude mcp add --scope user`); Delegationslinien im Agentennetz | ✅ alle Werkzeuge über die echte App getestet; **mit echtem Claude Code noch nicht** |
 | Claude Code als Agent (ADR 0014) | Print-Modus mit Ereignisstrom: Werkzeuge nach Berechtigungen, `dontAsk`, keine MCP-Werkzeuge, Konto je Agent, Live-Protokoll, Tokens und geschätzte Kosten (USD), Grenzen für Schritte und Kosten, Verbindung prüfen (Version und Anmeldung) | ✅ gegen gekennzeichneten Test-Prozess; **mit echtem Claude Code noch nicht** |
 | Worktrees und Freigaben (ADR 0015) | Schreibende Agenten arbeiten im eigenen Git-Worktree; Diff in der Aufgabe; Übernehmen/Verwerfen nur nach Freigabe durch dich; Claude Code kann anfragen, nicht freigeben | ✅ mit echtem Git (Ablauf, Konflikt, verschmutzter Ordner, Unterordner) und im Browser |
-| Desktop-App (ADR 0016) | `AI Command Center.exe` ohne Konsole, App-Fenster maximiert auf dem linken Monitor, Autostart bei der Anmeldung, Oberfläche direkt vom Backend, Beenden aus der Seitenleiste | ✅ Tests, Browser, Starter kompiliert; **Fensterplatzierung, Build und Autostart unter Windows noch nicht** |
+| Desktop-App (ADR 0016) | `AI Command Center.exe` ohne Konsole, App-Fenster maximiert auf dem linken Monitor, Autostart bei der Anmeldung, Oberfläche direkt vom Backend, Beenden aus der Seitenleiste | ✅ Tests, Browser, Starter kompiliert; ✅ Windows 11: Build, Autostart unsichtbar mit Tray-Symbol, Oberfläche im Standardbrowser; **Fensterplatzierung (nur noch ohne `--no-window`) unter Windows noch nicht** |
 | Ausführungsschicht (ADR 0009) | Projekte, Läufe als echte Prozesse (Live-Ausgabe, Timeout, Abbruch des Prozessbaums, Protokoll, Wiederherstellung), allgemeiner CLI-Adapter, automatische Prüfungen, API-Schutz | ✅ mit echten Prozessen getestet (Linux) |
 | Frontend | Dunkles, futuristisches Design (Nachtblau, Glasflächen, Leuchtfarben), Kontowahlschalter oben rechts. Agentennetz als Mindmap (Kern „Du“, Sitzungen als Kugeln in Kontofarbe, Worker als Kapseln, live animiert, Details per Klick, Zoomen/Verschieben). Dashboard (inkl. Claude Code gerade und Verbrauch heute), Agent Manager (inkl. CLI-Konfiguration, Verbindung prüfen), Task Manager inkl. Detail (Zuweisen, Status, Läufe mit Live-Ausgabe, Ergebnis, Prüfungen, Gate, Nachrichten, Verlauf), Project Hub, Live Monitor, Claude Code live, Usage & Economy | ✅ 50 Tests, tsc, ESLint, Build; Browser-Durchläufe: Projekt → Skript-Agent → Lauf → Prüfungen → Gate → Abschluss; Claude Code mit zwei Konten, Kontowechsel, Agentennetz; Desktop und Handybreite |
-| Skripte | `setup.ps1`, `check.ps1`, `start.ps1`, `init-git.ps1`, Inventur | ⚠️ geschrieben, **unter Windows noch nicht ausgeführt** |
+| Skripte | `setup.ps1`, `check.ps1`, `start.ps1`, `init-git.ps1`, Inventur | ✅ `setup.ps1`, `check.ps1`, `build-exe.ps1`, `install-autostart.ps1` unter Windows 11 ausgeführt; `start.ps1`, `init-git.ps1`, Inventur noch nicht |
 
 ### Abnahmekriterien der ersten lauffähigen Version
 
@@ -86,17 +86,27 @@ des Microsoft-Store-Pythons und läuft nach einem Fehler mit den übrigen Schrit
 | O-1 | ✅ geklärt: Heim-PC | – |
 | O-2 | ✅ geklärt: rein privat | – |
 | O-3 | Wo liegt der Agentbus? | Muss vor Integration analysiert werden |
-| O-4 | GitHub-Repository (Name, privat/öffentlich) | Commit & Push nach grünen Tests |
+| O-4 | ✅ geklärt: `NickderMeister69/AI-CommandCenter` (öffentlich) | – |
 | O-5 | Welche Abos/Modelle stehen zur Verfügung? | Kostenkennzeichnung, Benchmark |
 
 ## 4. Nächste Entwicklungsschritte
 
-1. **Windows-Abnahme Phase 1** – Ergebnisse von Inventur, `setup.ps1` und `check.ps1` auswerten, Fehler beheben.
+1. **Windows-Abnahme Phase 1 – erledigt (2026-12-08):** `setup.ps1 -InstallMissing` und `check.ps1` unter Windows 11
+   grün; Windows-Fehler behoben (SPA-Fallback, Ollama-Fehlermeldung, mypy, Test-Isolation gegen Git-Repos im
+   Benutzerordner). Repository: `NickderMeister69/AI-CommandCenter` (O-4).
 2. **Phase 2b – erledigt:** Claude-Code-Adapter (ADR 0014), Worktree je schreibender Aufgabe und Freigaben
    (ADR 0015). Offen: Freigaben auch über Discord (Phase 7).
 3. **Phase 3 – Abnahme auf dem Heim-PC:** Ollama-Adapter, MCP-Server und Claude-Code-Adapter mit echtem Ollama
    und echtem Claude Code testen, dazu Desktop-App und Worktrees (`06-zuhause-erledigen.md`, Abschnitte 7–10). Danach Agentbus-Analyse (O-3) und ein weiterer Agent (Kiro
    oder Codex).
+   **Teilweise erledigt (2026-12-08):**
+   - Echtes Ollama 0.40.18: Agent „Qwen lokal“ (qwen3:8b) angelegt, Verbindung „ready“, eine Aufgabe über den
+     MCP-Server delegiert, erfolgreich gelaufen und über das Qualitätsgate abgenommen. Ollama läuft auf diesem PC
+     hinter einem Proxy eines anderen Projekts (Port 11434), der Ollama bei Bedarf startet.
+   - Echtes Claude Code (VS Code): Hooks und Telemetrie für den Standardordner eingerichtet, Sitzung erscheint live;
+     die MCP-Werkzeuge `aicc` sind in Claude Code verfügbar.
+   - Desktop-App: Build, Autostart (unsichtbar, `--autostart`) und Tray-Symbol unter Windows geprüft.
+   - Offen: Claude-Code-Adapter (Claude Code als Agent) und Worktree-Ablauf mit echtem Claude Code.
 4. **Phase 4 – Benchmark, automatische Prüfungen, Orchestrator-Policy.**
 
 ## 5. Bekannte Einschränkungen
