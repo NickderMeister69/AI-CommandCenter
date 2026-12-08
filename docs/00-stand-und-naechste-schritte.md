@@ -12,7 +12,7 @@ Dieses Dokument ist der Einstiegspunkt: Was ist erledigt, was ist geprüft, was 
 |---|---|---|
 | Bestandsaufnahme | Projektordner, sichtbare Installationen, Grenzen der Untersuchung → `01-bestandsaufnahme.md` | ✅ |
 | Machbarkeit | Schnittstellen je Agent, verifiziert/Annahme/offen, Risiken → `02-machbarkeit.md` | Annahmen gekennzeichnet |
-| Architektur | System, Module, Datenmodell, Adapter, Kommunikation, Aufgaben, Rechte, Gate → `03-architektur.md` + ADR 0001–0020 | – |
+| Architektur | System, Module, Datenmodell, Adapter, Kommunikation, Aufgaben, Rechte, Gate → `03-architektur.md` + ADR 0001–0021 | – |
 | Benchmark-Konzept | Aufbau, Kategorien, Kennzahlen, Freigabestufen → `04-benchmark-konzept.md` | – |
 | Umsetzungsplan | Phasen mit Zielen, Tests, Abnahme, Risiken → `05-umsetzungsplan.md` | – |
 | Backend | Agenten, Aufgaben, Zuweisung mit Begründung, Zustandsautomat, Qualitätsgate, Prüfungen, Nachrichten, Ereignisse, WebSocket, Verbrauch mit Herkunft, Secret-Guard, Migrationen, JSON-Logs | ✅ 267 Tests, ruff, mypy strict – Linux, Python 3.10 + 3.12; Windows 11, Python 3.12 |
@@ -115,7 +115,8 @@ des Microsoft-Store-Pythons und läuft nach einem Fehler mit den übrigen Schrit
    Korrekturquote je Agent und Kategorie (abgelehnte Reviews) wird angezeigt.
    Korrekturquote über 30 % setzt die Stufe herab (ADR 0020).
    Offen: Rubrik-Bewertung, Wiederholung bei Modellwechsel. Orchestrator-Policy als
-   Empfehlung (`route_task`, ADR 0018) umgesetzt; offen: Kosten/Laufzeit als Faktor.
+   Empfehlung (`route_task`, ADR 0018) umgesetzt; Kosten/Laufzeit
+   entscheiden unter gleich geeigneten Agenten (ADR 0021).
    Agent-zu-Agent-Kommunikation (ADR 0019): gemeinsame Oberaufgabe, Rückfragen und Erkenntnisse per Marker,
    automatische Folgeläufe (max. 6 je Oberaufgabe); offen: Zuverlässigkeit der Marker bei echten Modellen belegen.
 

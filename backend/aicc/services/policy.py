@@ -7,6 +7,7 @@ folgt ihr oder weicht begründet ab. Gesperrte Kategorien bleiben unabhängig da
 
 from __future__ import annotations
 
+import statistics
 from typing import Any, Literal
 
 from sqlalchemy import select
@@ -14,7 +15,7 @@ from sqlalchemy.orm import Session
 
 from aicc.adapters import registry
 from aicc.domain.enums import ACTIVE_RUN_STATES, AgentStatus, ReleaseLevel, RiskLevel, TaskCategory
-from aicc.models import Agent, Run
+from aicc.models import Agent, Run, Task, UsageRecord
 from aicc.services import benchmark
 
 Complexity = Literal["simple", "normal", "complex"]
@@ -22,6 +23,9 @@ Complexity = Literal["simple", "normal", "complex"]
 # Schwellen der Korrekturquote stehen in benchmark (gelten für Stufe und Empfehlung gleich).
 MAX_CORRECTION_RATE = benchmark.MAX_CORRECTION_RATE
 MIN_CORRECTION_SAMPLE = benchmark.MIN_CORRECTION_SAMPLE
+# Kosten/Laufzeit entscheiden nur zwischen gleich geeigneten Agenten (Quality first, ADR 0021):
+# gleiche Stufe und untere Wilson-Grenze höchstens so weit unter der des besten.
+QUALITY_TOLERANCE = 0.05
 _ORDER = [ReleaseLevel.LOCKED, ReleaseLevel.ASSISTED, ReleaseLevel.REVIEW, ReleaseLevel.AUTONOMOUS]
 _UNAVAILABLE = {AgentStatus.PAUSED, AgentStatus.STOPPED}
 
@@ -31,6 +35,36 @@ def required_level(risk: RiskLevel, complexity: Complexity) -> ReleaseLevel:
     if risk is RiskLevel.HIGH or complexity == "complex":
         return ReleaseLevel.REVIEW
     return ReleaseLevel.ASSISTED
+
+
+def _efficiency(session: Session, agent_id: str, category: TaskCategory) -> dict[str, Any]:
+    """Gemessene Kosten je Aufgabe und mittlere Laufzeit (Median) der Läufe dieser Kategorie."""
+    rows = session.execute(
+        select(UsageRecord.task_id, UsageRecord.cost, UsageRecord.currency, UsageRecord.duration_ms)
+        .join(Task, Task.id == UsageRecord.task_id)
+        .where(UsageRecord.agent_id == agent_id, Task.category == category)
+    ).all()
+    per_task: dict[str, float] = {}
+    currency = None
+    for task_id, cost, cur, _ in rows:
+        if cost is not None and task_id is not None:
+            per_task[task_id] = per_task.get(task_id, 0.0) + cost
+            currency = cur
+    durations = [d for *_, d in rows if d is not None]
+    return {
+        "cost_per_task": round(statistics.fmean(per_task.values()), 4) if per_task else None,
+        "currency": currency,
+        "median_s": round(statistics.median(durations) / 1000, 1) if durations else None,
+        "measured_runs": len(durations),
+    }
+
+
+def _cheaper_faster(c: dict[str, Any]) -> tuple[bool, float, float]:
+    # shortcut: Kosten verschiedener Währungen (EUR lokal = 0, USD Claude Code) werden nur über den Betrag
+    # verglichen; reicht, solange lokal immer 0 kostet – bei echten Kosten in zwei Währungen umrechnen.
+    inf = float("inf")
+    cost = c["cost_per_task"] if c["cost_per_task"] is not None else inf
+    return c["busy"], cost, c["median_s"] if c["median_s"] is not None else inf
 
 
 def _candidate(
@@ -59,6 +93,7 @@ def _candidate(
         "benchmark": f"{passed}/{runs}",
         "lower": round(lower, 3) if runs else None,
         "correction": f"{corrected}/{finished}" if finished else None,
+        **_efficiency(session, agent.id, category),
         "busy": busy is not None,
         "local": agent.adapter_type == "ollama",
         "eligible": not blockers,
@@ -82,6 +117,16 @@ def recommend(
     ]
     candidates.sort(key=lambda c: c["_rank"], reverse=True)
     eligible = [c for c in candidates if c["eligible"]]
+    if eligible:
+        # Unter gleich geeigneten Agenten gewinnt der freie, günstigere, schnellere.
+        top_level, top_lower = eligible[0]["_rank"][0], eligible[0]["_rank"][1]
+        equal = [
+            c
+            for c in eligible
+            if c["_rank"][0] == top_level and c["_rank"][1] >= top_lower - QUALITY_TOLERANCE
+        ]
+        equal.sort(key=_cheaper_faster)
+        eligible = equal + [c for c in eligible if c not in equal]
     for c in candidates:
         del c["_rank"]
 
@@ -122,10 +167,15 @@ def recommend(
             review_required=review,
         )
     best = eligible[0]
+    effort = ""
+    if best["median_s"] is not None:
+        effort = f"; typisch {best['median_s']} s"
+    if best["cost_per_task"] is not None:
+        effort += f", {best['cost_per_task']} {best['currency'] or ''} je Aufgabe".rstrip()
     return result(
         "delegate",
         f"„{best['agent']}“ hat die höchste nachgewiesene Eignung (Stufe {best['level']}, "
-        f"Benchmark {best['benchmark']}).",
+        f"Benchmark {best['benchmark']}){effort}.",
         agent=best["agent"],
         review_required=review,
     )

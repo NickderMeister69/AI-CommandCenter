@@ -62,7 +62,8 @@ MCP-Werkzeuge (ADR 0014) und kann selbst nicht weiterdelegieren.
   wie zuverlässig die Modelle die Marker nutzen.
 - Benchmark: Text- und Code-Aufgaben (versteckte Tests, Mutanten) stehen (ADR 0017); die Korrekturquote setzt die
   Stufe herab (ADR 0020); offen: Rubrik-Bewertung.
-- Orchestrator-Policy: Empfehlung über `route_task` (ADR 0018); offen sind Kosten/Laufzeit als Faktor.
+- Orchestrator-Policy: Empfehlung über `route_task` (ADR 0018); Kosten/Laufzeit entscheiden unter gleich
+  geeigneten Agenten (ADR 0021).
 
 ## Organisation
 Falls das Projekt dienstlich (petaFuel) genutzt wird: keine personenbezogenen oder vertraulichen Firmendaten,

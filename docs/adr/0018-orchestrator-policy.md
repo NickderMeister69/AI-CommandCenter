@@ -34,4 +34,4 @@ gesperrte Kategorien (ADR 0017).
 
 - Entscheidungen sind nachvollziehbar und reproduzierbar; ohne Messdaten fällt die Policy konservativ auf `self`.
 - Schwellen (30 %, 5 Aufgaben, Stufenanforderungen) sind Startwerte; Änderung nur mit neuer ADR.
-- Offen: Kosten/Laufzeit als Faktor, automatische Zerlegung selbst (bleibt Aufgabe des Orchestrators).
+- Kosten/Laufzeit: seit ADR 0021 als Entscheider unter gleich geeigneten Agenten. Offen: automatische Zerlegung selbst (bleibt Aufgabe des Orchestrators).

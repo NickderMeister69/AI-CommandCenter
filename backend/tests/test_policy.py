@@ -151,3 +151,48 @@ def test_route_via_api_and_mcp(client: TestClient, fake: FakeOllama) -> None:
     server = build_server(ClientBackend(client))
     result = asyncio.run(server.call_tool("route_task", {"category": "programming"}))
     assert "self" in str(result)
+
+
+def _usage(session: Any, agent_id: str, cost: float, currency: str, seconds: float, n: int = 3) -> None:
+    from aicc.domain.enums import MeasurementQuality as Q
+    from aicc.models import UsageRecord
+
+    for _ in range(n):
+        task = Task(title="echt", category=TaskCategory.RESEARCH, created_by_kind="orchestrator")
+        session.add(task)
+        session.flush()
+        session.add(
+            UsageRecord(
+                task_id=task.id,
+                agent_id=agent_id,
+                tokens_quality=Q.UNAVAILABLE,
+                cost=cost,
+                currency=currency,
+                cost_quality=Q.CALCULATED,
+                duration_ms=int(seconds * 1000),
+                duration_quality=Q.MEASURED,
+                source="test",
+            )
+        )
+    session.commit()
+
+
+def test_cost_and_runtime_decide_only_between_equally_proven_agents(
+    client: TestClient, fake: FakeOllama, session: Any
+) -> None:
+    slow = _agent(client, fake, name="Langsam")
+    fast = _agent(client, fake, name="Schnell")
+    for a in (slow, fast):
+        _bench(session, a["id"], TaskCategory.RESEARCH, 16)
+    _usage(session, slow["id"], 0.0, "EUR", 90)
+    _usage(session, fast["id"], 0.0, "EUR", 20)
+    r = policy.recommend(session, category=TaskCategory.RESEARCH)
+    assert r["agent"] == "Schnell" and "typisch 20.0 s" in r["reason"]
+    by_name = {c["agent"]: c for c in r["candidates"]}
+    assert (by_name["Langsam"]["median_s"], by_name["Langsam"]["cost_per_task"]) == (90.0, 0.0)
+
+    # Quality first: deutlich besser belegter Agent gewinnt trotz Kosten und Laufzeit.
+    proven = _agent(client, fake, name="Bewährt")
+    _bench(session, proven["id"], TaskCategory.RESEARCH, 60)
+    _usage(session, proven["id"], 0.5, "USD", 300)
+    assert policy.recommend(session, category=TaskCategory.RESEARCH)["agent"] == "Bewährt"

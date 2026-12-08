@@ -22,5 +22,6 @@
 | [0018](0018-orchestrator-policy.md) | Orchestrator-Policy: selbst erledigen, delegieren, zerlegen oder Rückfrage | angenommen |
 | [0019](0019-agent-zu-agent-kommunikation.md) | Agent-zu-Agent-Kommunikation über Marker im gemeinsamen Aufgabenbereich | angenommen |
 | [0020](0020-korrekturquote-als-stufenkriterium.md) | Korrekturquote als Kriterium der Freigabestufe | angenommen |
+| [0021](0021-kosten-und-laufzeit-in-der-policy.md) | Kosten und Laufzeit in der Orchestrator-Policy | angenommen |
 
 Vorlage: Kontext · Entscheidung · Alternativen · Konsequenzen.
