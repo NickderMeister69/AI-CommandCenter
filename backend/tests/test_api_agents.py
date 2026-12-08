@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from fastapi.testclient import TestClient
 
-from tests.conftest import make_agent
+from tests.conftest import make_agent, make_task
 
 
 def test_register_agent_is_offline_with_honest_reason(client: TestClient) -> None:
@@ -103,3 +103,26 @@ def test_health(client: TestClient) -> None:
     h = client.get("/api/health").json()
     assert h["status"] == "ok"
     assert h["schema_revision"] == "0006"
+
+
+def test_delete_agent_without_history(client: TestClient) -> None:
+    a = make_agent(client)
+    r = client.delete(f"/api/agents/{a['id']}")
+    assert r.status_code == 200, r.text
+    assert client.get(f"/api/agents/{a['id']}").status_code == 404
+    deleted = [e for e in client.get("/api/events").json() if e["type"] == "agent.deleted"]
+    assert deleted and deleted[0]["data"]["name"] == a["name"]
+    # Name ist danach wieder frei
+    make_agent(client, name=a["name"])
+
+
+def test_agent_with_history_cannot_be_deleted(client: TestClient) -> None:
+    a = make_agent(client)
+    task = make_task(client)
+    r = client.post(f"/api/tasks/{task['id']}/assignments", json={"agent_id": a["id"], "reason": "Test"})
+    assert r.status_code == 201, r.text
+    r = client.delete(f"/api/agents/{a['id']}")
+    assert r.status_code == 409
+    assert "deaktivieren" in r.json()["detail"]
+    assert any("Zuweisung" in reason for reason in r.json()["reasons"])
+    assert client.get(f"/api/agents/{a['id']}").status_code == 200

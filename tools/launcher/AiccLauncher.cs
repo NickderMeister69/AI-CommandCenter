@@ -65,8 +65,9 @@ static class Program
         {
             if (!first)
             {
-                // Tray-Symbol läuft schon: kein zweites Symbol, nur im Browser öffnen
-                return autostart || Open() ? 0 : 1;
+                // Tray-Symbol läuft schon: kein zweites Symbol; Backend sicherstellen, ggf. Browser öffnen
+                if (autostart) return IsRunning() || StartBackend() ? 0 : 1;
+                return Open() ? 0 : 1;
             }
             if (!IsRunning() && !StartBackend()) return 1;
             if (!autostart) ThreadPool.QueueUserWorkItem(delegate { OpenBrowserWhenReady(); });

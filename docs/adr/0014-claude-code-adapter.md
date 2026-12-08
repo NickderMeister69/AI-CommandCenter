@@ -84,3 +84,14 @@ sein: echte Live-Aktivität, Verbrauch, Abbruch, Rechte nach Berechtigungsmodell
   - Die Übergabe eines leeren `--tools ""` funktioniert über einen `.cmd`-Starter.
 - Getestet wird mit `tests/fake_claude.py`. Es ist ein gekennzeichneter Test-Prozess, der nur das dokumentierte
   Ausgabeformat nachbildet.
+
+## Nachtrag (2026-12-08): Konto folgt dem Benutzer
+- Neuer Konfigurationsschlüssel `follow_account` (true/false). Ist er gesetzt, nimmt das Command Center vor jedem
+  Lauf und jeder Verbindungsprüfung das Konto der **zuletzt aktiven beobachteten Claude-Code-Sitzung** (Hooks,
+  `account_label`) und setzt `config_dir` auf dessen Konfigurationsordner (`services.agents.effective_config`).
+  Arbeitet der Benutzer mit „Team“, läuft der Agent mit „Team“, bei „Pro“ mit „Pro“.
+- Ohne beobachtete Sitzung oder ohne passendes Kontoprofil gilt die gespeicherte Konfiguration.
+- Grenze: Für das Profil im Standardordner wird `config_dir` entfernt; dann gilt das `CLAUDE_CONFIG_DIR` des
+  Backend-Prozesses (normalerweise keines = Standardordner).
+- Gemeinsame Einstellungen der Konten (Skills, Plugins, Subagenten, Notizen) werden außerhalb des Command Centers
+  über Verzeichnis-Junctions geteilt; siehe `docs/06-zuhause-erledigen.md`.

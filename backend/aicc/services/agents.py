@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from sqlalchemy import select
+from typing import Any
+
+from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -10,7 +12,16 @@ from aicc.adapters import registry
 from aicc.adapters.base import AdapterConfigError
 from aicc.domain.enums import ACTIVE_RUN_STATES, ActorKind, AgentStatus, TaskStatus
 from aicc.domain.secrets_guard import ensure_no_secret_in_mapping
-from aicc.models import Agent, Run, Task
+from aicc.models import (
+    Agent,
+    ClaudeProfile,
+    Message,
+    ObservedSession,
+    Run,
+    Task,
+    TaskAssignment,
+    UsageRecord,
+)
 from aicc.schemas import AgentCreate, AgentRead, AgentUpdate
 from aicc.services import events
 from aicc.services.errors import ConflictError, NotFoundError, ValidationFailedError
@@ -167,6 +178,43 @@ def set_enabled(session: Session, agent_id: str, enabled: bool) -> Agent:
     return agent
 
 
+def delete(session: Session, agent_id: str) -> str:
+    """Löscht einen Agenten ohne Verlauf. Agenten mit Aufgaben, Läufen, Nachrichten oder Verbrauchsdaten
+    bleiben zur Nachvollziehbarkeit erhalten und können nur deaktiviert werden."""
+    agent = get(session, agent_id)
+    counts = {
+        "Aufgabe(n)": select(func.count()).select_from(Task).where(Task.responsible_agent_id == agent.id),
+        "Zuweisung(en)": select(func.count())
+        .select_from(TaskAssignment)
+        .where(TaskAssignment.agent_id == agent.id),
+        "Lauf/Läufe": select(func.count()).select_from(Run).where(Run.agent_id == agent.id),
+        "Nachricht(en)": select(func.count())
+        .select_from(Message)
+        .where(or_(Message.sender_agent_id == agent.id, Message.recipient_agent_id == agent.id)),
+        "Verbrauchseintrag/-einträge": select(func.count())
+        .select_from(UsageRecord)
+        .where(UsageRecord.agent_id == agent.id),
+    }
+    history = [f"{n} {label}" for label, query in counts.items() if (n := session.scalar(query) or 0)]
+    if history:
+        raise ConflictError(
+            f"Agent „{agent.name}“ hat bereits Verlauf und bleibt zur Nachvollziehbarkeit erhalten – "
+            "bitte stattdessen deaktivieren.",
+            details=history,
+        )
+    name = agent.name
+    events.record(
+        session,
+        "agent.deleted",
+        actor_kind=ActorKind.USER,
+        agent_id=agent.id,
+        data={"name": name, "adapter_type": agent.adapter_type, "model": agent.model},
+    )
+    session.delete(agent)
+    session.commit()
+    return name
+
+
 def reset_runtime_status_on_startup(session: Session) -> int:
     """Nach einem Neustart ist keine Verbindung zu einem Agenten belegt.
 
@@ -191,6 +239,32 @@ def reset_runtime_status_on_startup(session: Session) -> int:
     return changed
 
 
+def effective_config(session: Session, agent: Agent) -> dict[str, Any]:
+    """Konfiguration für den Adapter. Bei ``follow_account`` (Claude Code) wird ``config_dir`` auf das Konto
+    der zuletzt aktiven beobachteten Claude-Code-Sitzung gesetzt – so arbeitet der Agent mit dem Konto,
+    mit dem der Benutzer gerade arbeitet. Ohne bekannte Sitzung/Profil bleibt die gespeicherte
+    Konfiguration."""
+    config = dict(agent.config)
+    if agent.adapter_type != "claude_code" or not config.get("follow_account"):
+        return config
+    label = session.scalar(
+        select(ObservedSession.account_label)
+        .where(ObservedSession.source == "claude_code", ObservedSession.account_label != "")
+        .order_by(ObservedSession.last_event_at.desc())
+        .limit(1)
+    )
+    profile = session.scalar(select(ClaudeProfile).where(ClaudeProfile.label == label)) if label else None
+    if profile is None:
+        return config
+    if profile.config_dir:
+        config["config_dir"] = profile.config_dir
+    else:
+        # shortcut: Standardordner = CLAUDE_CONFIG_DIR des Backend-Prozesses; ist beim Start ein anderes
+        # Standardkonto gesetzt, gilt jenes – erst ändern, wenn das Standardkonto per Variable genutzt wird.
+        config.pop("config_dir", None)
+    return config
+
+
 def check_health(session: Session, agent_id: str) -> Agent:
     """Prüft über den Adapter, ob der Agent erreichbar ist, und setzt den Status entsprechend."""
     agent = get(session, agent_id)
@@ -199,7 +273,7 @@ def check_health(session: Session, agent_id: str) -> Agent:
     if agent.status is AgentStatus.BUSY:
         raise ConflictError("Agent arbeitet gerade – Prüfung nach dem Lauf möglich.")
     try:
-        adapter = registry.instantiate(agent.adapter_type, agent.config)
+        adapter = registry.instantiate(agent.adapter_type, effective_config(session, agent))
     except LookupError as exc:
         raise ConflictError(str(exc)) from exc
     except AdapterConfigError as exc:

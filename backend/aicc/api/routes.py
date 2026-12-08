@@ -225,6 +225,13 @@ def update_agent(agent_id: str, payload: AgentUpdate, session: SessionDep) -> Ag
     return agents.to_read(session, agents.update(session, agent_id, payload))
 
 
+@router.delete("/agents/{agent_id}", response_model=ActionResultRead)
+def delete_agent(agent_id: str, session: SessionDep) -> ActionResultRead:
+    """Löscht einen Agenten ohne Verlauf; mit Verlauf 409 (dann deaktivieren)."""
+    name = agents.delete(session, agent_id)
+    return ActionResultRead(message=f"Agent „{name}“ gelöscht.")
+
+
 @router.post("/agents/{agent_id}/enable", response_model=AgentRead)
 def enable_agent(agent_id: str, session: SessionDep) -> AgentRead:
     return agents.to_read(session, agents.set_enabled(session, agent_id, True))

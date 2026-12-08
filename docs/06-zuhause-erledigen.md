@@ -246,3 +246,17 @@ Autostart entfernen: `.\scripts\install-autostart.ps1 -Remove`.
 - Agentbus-Analyse.
 - Feinschliff des Kontowechsels nach deinem Test unter Windows (z. B. ob Explorer/Startmenü die neue
   Umgebungsvariable sofort übernehmen).
+
+## 11. Gleiche Umgebung in allen Claude-Konten (Stand 2026-12-08)
+
+Jedes Konto hat einen eigenen Konfigurationsordner (`C:\Users\<Name>\.claude`, `C:\Claude Arbeit`, `C:\Claude Privat`).
+Damit ein Kontowechsel nichts verliert, sind in den Kontoordnern folgende Einträge **Verzeichnis-Junctions** auf den
+Standardordner (keine Administratorrechte nötig, `New-Item -ItemType Junction`):
+`agents`, `skills`, `commands`, `plugins`, `projects` (Notizen/Gedächtnis), `output-styles`. Die globale `CLAUDE.md`
+ist als Hardlink geteilt.
+
+`settings.json` bleibt je Konto eine eigene Datei, weil Hooks und Telemetrie die Kontobezeichnung tragen. Die übrigen
+Schlüssel (Plugins, Rechte, Modell, Theme …) wurden einmalig aus dem Standardordner übernommen (Sicherung:
+`settings.json.bak-vor-sync`). **Spätere Änderungen an Einstellungen gelten nur im Konto, in dem sie gemacht werden.**
+
+Der Agent „Sonnet“ nutzt `follow_account` (ADR 0014, Nachtrag) und läuft mit dem Konto der zuletzt aktiven Sitzung.

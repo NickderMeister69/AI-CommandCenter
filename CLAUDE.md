@@ -1,6 +1,8 @@
 # CLAUDE.md – Arbeitsregeln für KI-Agenten in diesem Repository
 
-Die vollständige, verbindliche Projektanweisung liegt im claude.ai-Projekt „AI CommandCenter“.
+Die vollständige, verbindliche Projektanweisung liegt im claude.ai-Projekt „AI CommandCenter“ und lokal in
+`AI_Command_Center_Projektanweisung_und_Master_Prompts.txt` (Stand 08.12.2026, Teil 1 Projektanweisung,
+Teil 2/3 Master-Prompts). Bei neuen Aufgaben dort nachlesen.
 Dies ist die operative Kurzfassung für die Arbeit im Code. Bei Widerspruch gilt die Projektanweisung.
 
 ## Grundsatz
@@ -33,6 +35,30 @@ Alle grün → committen und pushen. Eine rot → kein Commit; Fehler beheben.
 - Keine `Co-Authored-By`-Zeile für Claude – als Autor erscheint nur der Benutzer.
 - Keine destruktiven Git-Operationen, Releases, Veröffentlichungen oder Deployments ohne ausdrückliche Freigabe.
 - README bei jeder relevanten Änderung mit aktualisieren.
+
+## Git-Repository
+- Eigenes Repository im Projektordner, `origin` = `https://github.com/NickderMeister69/AI-CommandCenter`, Branch `main`.
+  Vor jedem Git-Befehl `git rev-parse --show-toplevel` prüfen – nie ein Repository oberhalb des Projektordners nutzen.
+- „Committen“ heißt: `scripts/check.ps1` grün → Commit → `git push`.
+- Ordner `Claude outputs/` (Screenshots) nicht committen ohne Rückfrage – das Repository ist öffentlich.
+
+## Agenten im Command Center (Delegation über die MCP-Werkzeuge `aicc`)
+Teilaufgaben passend zum Modell delegieren (`delegate_task` → `get_task` → `review_task`), Ergebnis immer selbst prüfen:
+- **Gemma 4B schnell** (gemma3:4b): Zusammenfassen, Umformulieren, Übersetzen, Commit-Nachrichten.
+- **Qwen3.5 9B lokal** (qwen3.5:9b): Dokumentation, kleinere Code-Änderungen, Analysen, Routine.
+- **Qwen lokal** (qwen3:8b): Log- und Fehlermeldungsanalyse.
+- **Sonnet** (Claude Code): einfachere Aufgaben direkt im Projekt (Worktree, Übernahme nur nach Freigabe).
+- Architektur, schwierige Fehlersuche und Reviews: selbst erledigen.
+Lokale Modelle können keine Dateien lesen – den nötigen Kontext in die Aufgabe schreiben. Hardware: RTX 4060 (8 GB).
+Diese Rollen sind **vorläufig** (je ein Funktionstest, 08.12.2026): Laut Projektanweisung keine Delegation ohne
+nachgewiesene Kompetenz – komplexe Programmierung erst nach Benchmark (Phase 4) an andere Agenten geben.
+Orchestrator ist die laufende Claude-Code-Sitzung (mit `aicc`-Werkzeugen); der Agent „Sonnet“ ist ein Arbeiter ohne
+MCP-Werkzeuge (ADR 0014) und kann selbst nicht weiterdelegieren.
+
+## Offene Punkte laut Projektanweisung (Abgleich 08.12.2026)
+- Echte Agent-zu-Agent-Kommunikation (Rückfragen zwischen Agenten) – bisher nur sternförmig über den Orchestrator.
+- Leistungsprofile je Agent und Kategorie (Erfolgs-/Korrekturquote) und reproduzierbarer Benchmark.
+- Orchestrator-Policy (selbst erledigen / delegieren / zerlegen / Rückfrage) als Funktion des Systems.
 
 ## Organisation
 Falls das Projekt dienstlich (petaFuel) genutzt wird: keine personenbezogenen oder vertraulichen Firmendaten,

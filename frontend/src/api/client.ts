@@ -138,6 +138,7 @@ export const api = {
   setAgentEnabled: (id: string, enabled: boolean) =>
     post<Agent>(`/api/agents/${id}/${enabled ? "enable" : "disable"}`, {}),
   checkAgentHealth: (id: string) => post<Agent>(`/api/agents/${id}/health`, {}),
+  deleteAgent: (id: string) => request<{ message: string }>(`/api/agents/${id}`, { method: "DELETE" }),
 
   projects: () => request<Project[]>("/api/projects"),
   createProject: (body: ProjectCreate) => post<Project>("/api/projects", body),

@@ -115,6 +115,7 @@ Schreibende Anfragen brauchen den Header `X-AICC-Client` (Schutz vor fremden Web
 | GET/POST | `/api/agents` | Agenten auflisten/registrieren |
 | PATCH | `/api/agents/{id}` | Modell, Fähigkeiten, Berechtigungen, Konfiguration (auditiert) |
 | POST | `/api/agents/{id}/enable` · `/disable` | Aktivieren/Deaktivieren |
+| DELETE | `/api/agents/{id}` | Agent löschen – nur ohne Verlauf (Aufgaben, Läufe, Nachrichten, Verbrauch); sonst 409, dann deaktivieren |
 | POST | `/api/agents/{id}/health` | Verbindung über den Adapter prüfen |
 | GET/POST | `/api/projects` · GET/PATCH `/api/projects/{id}` | Projekte (Arbeitsordner, Prüfbefehle) |
 | GET/POST | `/api/tasks` | Aufgaben |

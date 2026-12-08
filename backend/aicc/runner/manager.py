@@ -43,7 +43,7 @@ from aicc.domain.enums import (
 )
 from aicc.models import Agent, Message, Project, QualityCheck, Run, Task, utcnow
 from aicc.runner.process import ProcessOutcome, ProcessSpec, run_process
-from aicc.services import events, messages, tasks, usage, worktrees
+from aicc.services import agents, events, messages, tasks, usage, worktrees
 from aicc.services.errors import ConflictError, NotFoundError
 
 log = logging.getLogger(__name__)
@@ -99,7 +99,7 @@ class RunManager:
         if problems:
             raise ConflictError("Lauf kann nicht gestartet werden.", details=problems)
         try:
-            adapter = registry.instantiate(agent.adapter_type, agent.config)
+            adapter = registry.instantiate(agent.adapter_type, agents.effective_config(session, agent))
         except (LookupError, AdapterConfigError) as exc:
             raise ConflictError(f"Adapter nicht nutzbar: {exc}") from exc
 
@@ -639,7 +639,7 @@ class RunManager:
 
         adapter = None
         try:
-            adapter = registry.instantiate(agent.adapter_type, agent.config)
+            adapter = registry.instantiate(agent.adapter_type, agents.effective_config(session, agent))
         except (LookupError, AdapterConfigError):
             adapter = None
         if outcome.usage is not None:

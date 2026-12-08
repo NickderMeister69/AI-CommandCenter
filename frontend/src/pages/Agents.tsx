@@ -325,6 +325,17 @@ export function Agents() {
     }
   };
 
+  const remove = async (id: string, name: string) => {
+    if (!window.confirm(`Agent „${name}“ endgültig löschen?`)) return;
+    setError(null);
+    try {
+      await api.deleteAgent(id);
+      agents.reload();
+    } catch (e) {
+      setError(e); // z. B. Agent mit Verlauf: Backend erklärt, warum nur Deaktivieren geht
+    }
+  };
+
   return (
     <div className="space-y-6">
       <PageHeader title="Agenten" />
@@ -385,6 +396,12 @@ export function Agents() {
                       )}
                       <button className={ghostButtonCls} onClick={() => toggle(a.id, !a.enabled)}>
                         {a.enabled ? "Deaktivieren" : "Aktivieren"}
+                      </button>
+                      <button
+                        className="px-2 py-1.5 text-sm text-slate-500 hover:text-rose-300"
+                        onClick={() => remove(a.id, a.name)}
+                      >
+                        Löschen
                       </button>
                     </td>
                   </tr>

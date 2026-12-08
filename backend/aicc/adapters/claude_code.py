@@ -12,6 +12,8 @@ Grundlage ist ausschließlich die offizielle Dokumentation (https://code.claude.
   ohne Rückfrage frei, ``--permission-mode dontAsk`` verweigert alles andere. ``--disallowedTools mcp__*``
   entfernt alle MCP-Werkzeuge (kein Zugriff auf Konnektoren, keine Rück-Delegation an das Command Center).
 - Konto: ``CLAUDE_CONFIG_DIR`` (dokumentierte Umgebungsvariable), wie bei den Kontoprofilen (ADR 0011).
+  Mit ``follow_account: true`` setzt das Command Center ``config_dir`` vor jedem Lauf auf das Konto der
+  zuletzt aktiven beobachteten Claude-Code-Sitzung (``services.agents.effective_config``).
 
 Die Werkzeuge ergeben sich aus den Berechtigungen des Agenten im Command Center
 (siehe ``TOOLS_BY_PERMISSION``).
@@ -58,6 +60,7 @@ _KEYS = {
     "command",
     "model",
     "config_dir",
+    "follow_account",
     "permission_mode",
     "max_turns",
     "max_budget_usd",
@@ -108,6 +111,8 @@ class ClaudeCodeAdapter(ProcessAdapter):
         config_dir = config.get("config_dir")
         if config_dir is not None and (not isinstance(config_dir, str) or not os.path.isabs(config_dir)):
             raise AdapterConfigError("config.config_dir muss ein absoluter Pfad sein (Konfigurationsordner).")
+        if not isinstance(config.get("follow_account", False), bool):
+            raise AdapterConfigError("config.follow_account muss true oder false sein.")
         mode = config.get("permission_mode", "dontAsk")
         if mode not in PERMISSION_MODES:
             raise AdapterConfigError(

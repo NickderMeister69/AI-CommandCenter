@@ -13,9 +13,12 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session
 
 from aicc.adapters.base import AdapterConfigError, RunRequest
 from aicc.adapters.claude_code import ClaudeCodeAdapter, StreamJsonParser, tools_for
+from aicc.domain.enums import ObservedStatus
+from aicc.models import ClaudeProfile, ObservedSession, utcnow
 from aicc.runner.process import ProcessOutcome
 from tests.test_runner import _project, _task, _wait_run
 
@@ -63,6 +66,7 @@ def _agent(client: TestClient, perms: list[str], **config: Any) -> dict:
         ({"command": []}, "config.command"),
         ({"timeout_seconds": 5}, "timeout_seconds"),
         ({"evil": 1}, "Unbekannte"),
+        ({"follow_account": "ja"}, "follow_account"),
     ],
 )
 def test_invalid_config_rejected(config: dict[str, Any], fragment: str) -> None:
@@ -312,3 +316,49 @@ def test_health_missing_program() -> None:
     adapter = ClaudeCodeAdapter({"command": ["gibt-es-nicht-claude"]})
     result = adapter.health()
     assert result.reachable is False and "nicht gefunden" in result.detail
+
+
+# ------------------------------------------------------------------ Konto folgt dem Benutzer
+FIXED_DIR = str(Path.cwd() / "fest")  # absolut unter Windows und Linux
+
+
+def test_follow_account_uses_account_of_latest_session(client: TestClient, session: Session) -> None:
+    from datetime import timedelta
+
+    from aicc.services import agents as agent_service
+
+    agent = _agent(client, ["fs.read"], follow_account=True, config_dir=FIXED_DIR)
+    row = agent_service.get(session, agent["id"])
+    # Ohne beobachtete Sitzung bleibt die gespeicherte Konfiguration
+    assert agent_service.effective_config(session, row)["config_dir"] == FIXED_DIR
+
+    session.add_all(
+        [
+            ClaudeProfile(label="Pro", config_dir="C:/Claude Privat"),
+            ClaudeProfile(label="Standard", config_dir=None),
+        ]
+    )
+    now = utcnow()
+    status = next(iter(ObservedStatus))
+    session.add(
+        ObservedSession(id="s1", account_label="Pro", status=status, last_event_at=now - timedelta(hours=1))
+    )
+    session.commit()
+    assert agent_service.effective_config(session, row)["config_dir"] == "C:/Claude Privat"
+
+    # Neuere Sitzung im Standardordner: kein config_dir, Claude Code nutzt den Standardordner
+    session.add(ObservedSession(id="s2", account_label="Standard", status=status, last_event_at=now))
+    session.commit()
+    assert "config_dir" not in agent_service.effective_config(session, row)
+    assert agent_service.effective_config(session, row)["follow_account"] is True
+
+
+def test_without_follow_account_config_is_unchanged(client: TestClient, session: Session) -> None:
+    from aicc.services import agents as agent_service
+
+    agent = _agent(client, ["fs.read"], config_dir=FIXED_DIR)
+    session.add(ClaudeProfile(label="Pro", config_dir="C:/Claude Privat"))
+    session.add(ObservedSession(id="s1", account_label="Pro", status=next(iter(ObservedStatus))))
+    session.commit()
+    row = agent_service.get(session, agent["id"])
+    assert agent_service.effective_config(session, row)["config_dir"] == FIXED_DIR
