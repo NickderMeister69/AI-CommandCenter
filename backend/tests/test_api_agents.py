@@ -102,7 +102,7 @@ def test_adapter_catalog_marks_cli_claude_code_and_ollama_implemented(client: Te
 def test_health(client: TestClient) -> None:
     h = client.get("/api/health").json()
     assert h["status"] == "ok"
-    assert h["schema_revision"] == "0007"
+    assert h["schema_revision"] == "0008"
 
 
 def test_delete_agent_without_history(client: TestClient) -> None:

@@ -325,3 +325,19 @@ def test_timeout(fake: FakeOllama) -> None:
         cancel=threading.Event(),
     )
     assert res.timed_out is True and res.ok is False
+
+
+def test_recheck_unready_brings_agents_back_without_click(client: TestClient, fake: FakeOllama) -> None:
+    from aicc.services import agents
+    from tests.conftest import make_agent
+
+    ok = _agent(client, fake)
+    missing = _agent(client, fake, name="Fehlt", model="mistral")
+    make_agent(client)  # Adapter ohne Implementierung: darf die Prüfung der anderen nicht abbrechen
+    with client.app.state.session_factory() as s:  # type: ignore[attr-defined]
+        assert agents.recheck_unready(s) == 1
+        assert agents.recheck_unready(s) == 0  # bereite Agenten werden nicht erneut geprüft
+    assert client.get(f"/api/agents/{ok['id']}").json()["status"] == "ready"
+    assert client.get(f"/api/agents/{missing['id']}").json()["status"] == "error"
+    events = client.get("/api/events", params={"agent_id": missing["id"]}).json()
+    assert [e["type"] for e in events].count("agent.health_checked") == 1  # ohne Wechsel kein neues Ereignis

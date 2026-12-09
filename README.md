@@ -11,14 +11,14 @@ nachvollziehbarer Kommunikation, Qualitätsgate und ehrlichem Verbrauchsmonitori
 
 | Bereich | Stand |
 |---|---|
-| Backend-Kern (FastAPI, SQLite, Migrationen) | ✅ 266 Tests, ruff, mypy strict grün (Linux: Python 3.10/3.12; Windows 11: Python 3.12) |
+| Backend-Kern (FastAPI, SQLite, Migrationen) | ✅ 316 Tests, ruff, mypy strict grün (Linux: Python 3.10/3.12; Windows 11: Python 3.12) |
 | Agentenregister, Aufgaben, Zuweisung mit Begründung | ✅ |
 | Zustandsautomat + risikobasiertes Qualitätsgate | ✅ |
 | Nachrichten im Aufgabenkontext, Ereignisprotokoll, WebSocket-Livestrom | ✅ |
 | Verbrauchsdaten mit Herkunftskennzeichnung | ✅ Claude Code: Tokens je Sitzung, Agent, Konto, Modell und Tag über OpenTelemetry (ADR 0011); eigene Läufe: noch keine Datenquelle |
-| Frontend: Dashboard, Agentennetz, Claude Code (Sitzungen und Konten), Live Monitor, Aufgaben, Agenten, Projekte, Verbrauch; dunkles, futuristisches Design (Nachtblau, Glasflächen, Leuchtfarben) | ✅ 50 Tests, tsc, ESLint, Build; Browser-Durchläufe gegen echtes Backend (Desktop und Handybreite) |
+| Frontend: Dashboard, Agentennetz, Claude Code (Sitzungen und Konten), Live Monitor, Aufgaben, Agenten, Projekte, Verbrauch; dunkles, futuristisches Design (Nachtblau, Glasflächen, Leuchtfarben) | ✅ 51 Tests, tsc, ESLint, Build; Browser-Durchläufe gegen echtes Backend (Desktop und Handybreite) |
 | **Agentennetz (Mindmap):** „Du“ als leuchtender Kern, jede Sitzung bzw. jeder Command-Center-Agent als Kugel auf einer Umlaufbahn (Farbe = Konto), Worker (Subagenten) bzw. Aufgaben als Kapseln daneben; live animiert, Tokens, Auslastung (60 min) und Tokens/s am Knoten, Details per Klick, Zoomen und Verschieben | ✅ aus den gemeldeten Daten, nichts simuliert; Delegationen von Claude Code als fließende Linien Sitzung → Agent |
-| **Claude Code live:** normal gestartete Claude-Code-Sitzungen (auch zwei Konten) mit Haupt-Agent, Subagenten, Werkzeugen, Freigaben live | ✅ über offizielle HTTP-Hooks (ADR 0010); mit echtem Claude Code noch ungetestet |
+| **Claude Code live:** normal gestartete Claude-Code-Sitzungen (auch zwei Konten) mit Haupt-Agent, Subagenten, Werkzeugen, Freigaben live | ✅ über offizielle HTTP-Hooks (ADR 0010); geschlossene oder abgestürzte Fenster werden über den lokalen Prozess erkannt, sonst nach `AICC_OBSERVE_HEARTBEAT_TIMEOUT_MIN` (ADR 0022) |
 | **Konten:** angemeldetes Konto (E-Mail) sehen, Standardkonto per Klick wechseln, Claude Code mit Konto starten, Anbindung per Klick einrichten | ✅ über `claude auth status`, `CLAUDE_CONFIG_DIR` (ADR 0011); unter Windows noch ungetestet |
 | Projekte mit Arbeitsordner und Prüfbefehlen | ✅ |
 | Läufe: echte Agentenprozesse mit Live-Ausgabe, Timeout, Abbruch (ganzer Prozessbaum), Wiederherstellung | ✅ (Abbruch unter Windows noch ungetestet) |
@@ -30,6 +30,7 @@ nachvollziehbarer Kommunikation, Qualitätsgate und ehrlichem Verbrauchsmonitori
 | **Claude Code als Agent:** Das Command Center startet Claude Code im Projektordner, Werkzeuge nur nach Berechtigungen (Rest verweigert, keine MCP-Werkzeuge), Konto wählbar, Live-Protokoll (Text, Werkzeuge, Subagenten), Tokens und geschätzte Kosten, Grenzen für Schritte und Kosten | ✅ ADR 0014; gegen gekennzeichneten Test-Prozess getestet, mit echtem Claude Code noch nicht |
 | **Git-Worktree je schreibender Aufgabe:** Agenten mit Schreibrechten arbeiten auf eigenem Branch in eigenem Ordner; Änderungen und Diff in der Aufgabe sichtbar; Übernehmen (Merge) und Verwerfen nur nach deiner Freigabe – Claude Code kann anfragen, aber nicht freigeben | ✅ ADR 0015; mit echtem Git getestet (inkl. Konflikt) |
 | **Desktop-App:** `AI Command Center.exe` startet Backend ohne Konsole und öffnet die Oberfläche im Standardbrowser; Autostart bei der Anmeldung unsichtbar ohne Fenster; Symbol in der Taskleiste zum Öffnen, Ein- und Ausschalten; „Command Center beenden …“ in der Seitenleiste | ✅ ADR 0016; Starter unter Windows 11 kompiliert, Start und Ein-/Ausschalten geprüft; Fensterplatzierung unter Windows noch ungetestet |
+| Agenten nach Neustart wieder bereit: Gesundheitsprüfung beim Start und alle `AICC_AGENT_HEALTH_INTERVAL_S` Sekunden (Standard 60) | ✅ |
 | Agenten-Adapter | 🟡 allgemeiner CLI-Adapter, Claude Code und Ollama; Codex, OpenCode, Kiro folgen |
 
 Es gibt **keine simulierten Agenten**. Was nicht angebunden ist, wird als nicht verfügbar angezeigt.

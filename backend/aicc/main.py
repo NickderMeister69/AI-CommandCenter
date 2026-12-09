@@ -4,14 +4,16 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
+from datetime import timedelta
 from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
+from sqlalchemy.orm import Session, sessionmaker
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.responses import Response
 from starlette.types import Scope
@@ -42,6 +44,24 @@ class SpaFiles(StaticFiles):
             return await super().get_response("index.html", scope)
 
 
+async def _every(
+    session_factory: sessionmaker[Session], interval_s: int, job: Callable[[Session], object], what: str
+) -> None:
+    """Führt job sofort und dann alle interval_s Sekunden aus, z. B. die Agentenprüfung: so sind Agenten
+    nach einem Neustart ohne Klick wieder bereit (auch wenn Ollama erst später startet)."""
+
+    def _run() -> None:
+        with session_factory() as session:
+            job(session)
+
+    while True:
+        try:
+            await asyncio.to_thread(_run)  # Prüfungen blockieren, daher außerhalb der Event-Loop
+        except Exception:
+            log.warning("%s im Hintergrund fehlgeschlagen", what, exc_info=True)
+        await asyncio.sleep(interval_s)
+
+
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
     engine = make_engine(settings.database_url)
@@ -67,7 +87,22 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "Backend gestartet",
             extra={"version": __version__, "agents_reset": reset, "runs_interrupted": interrupted},
         )
+        heartbeat = timedelta(minutes=settings.observe_heartbeat_timeout_min)
+        loops = [
+            asyncio.create_task(_every(session_factory, interval, job, what))
+            for interval, job, what in (
+                (settings.agent_health_interval_s, agents.recheck_unready, "Agentenprüfung"),
+                (
+                    settings.observe_watch_interval_s,
+                    lambda s: observe.end_lost_sessions(s, heartbeat_timeout=heartbeat),
+                    "Sitzungsüberwachung",
+                ),
+            )
+            if interval
+        ]
         yield
+        for loop in loops:
+            loop.cancel()
         runner.shutdown()
         engine.dispose()
 

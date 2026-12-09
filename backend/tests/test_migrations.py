@@ -22,7 +22,7 @@ def test_migrations_idempotent(tmp_path: Path) -> None:
     run_migrations(engine)
     first = current_revision(engine)
     run_migrations(engine)
-    assert current_revision(engine) == first == "0007"
+    assert current_revision(engine) == first == "0008"
 
 
 def test_upgrade_keeps_existing_data(tmp_path: Path) -> None:
@@ -67,7 +67,7 @@ def test_upgrade_keeps_existing_data(tmp_path: Path) -> None:
             {"n": now},
         )
     run_migrations(engine)
-    assert current_revision(engine) == "0007"
+    assert current_revision(engine) == "0008"
     with engine.connect() as conn:
         assert conn.execute(text("SELECT count(*) FROM task_assignments")).scalar() == 1
         assert conn.execute(text("SELECT count(*) FROM messages")).scalar() == 1

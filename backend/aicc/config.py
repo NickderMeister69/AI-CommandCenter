@@ -43,6 +43,12 @@ class Settings(BaseSettings):
     hook_token_file: str = Field(default="./data/hook_token")
     # Beobachtete Werkzeugaufrufe älter als N Tage werden beim Start entfernt (0 = nie).
     observe_retention_days: int = Field(default=30, ge=0, le=3650)
+    # Agenten offline/Fehler: beim Start und dann alle N Sekunden prüfen (0 = nie, nur per Klick).
+    agent_health_interval_s: int = Field(default=60, ge=0, le=3600)
+    # Beobachtete Sitzungen ohne SessionEnd erkennen (ADR 0022): Prozessprüfung alle N Sekunden (0 = aus);
+    # ohne bekannten Prozess gilt eine Sitzung nach so vielen Minuten ohne Meldung als beendet.
+    observe_watch_interval_s: int = Field(default=15, ge=0, le=3600)
+    observe_heartbeat_timeout_min: int = Field(default=120, ge=5, le=10080)
     log_level: str = Field(default="INFO")
     log_json: bool = Field(default=True)
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 from sqlalchemy import func, or_, select
@@ -25,6 +26,8 @@ from aicc.models import (
 from aicc.schemas import AgentCreate, AgentRead, AgentUpdate
 from aicc.services import events
 from aicc.services.errors import ConflictError, NotFoundError, ValidationFailedError
+
+log = logging.getLogger(__name__)
 
 _ACTIVE_TASK_STATES = (TaskStatus.ASSIGNED, TaskStatus.IN_PROGRESS, TaskStatus.BLOCKED, TaskStatus.IN_REVIEW)
 
@@ -265,9 +268,35 @@ def effective_config(session: Session, agent: Agent) -> dict[str, Any]:
     return config
 
 
-def check_health(session: Session, agent_id: str) -> Agent:
+def recheck_unready(session: Session) -> int:
+    """Prüft alle aktivierten Agenten mit Status offline/Fehler – so sind sie nach einem Neustart ohne
+    Klick wieder bereit, sobald Ollama bzw. Claude Code erreichbar ist.
+    Gibt die Zahl bereiter Agenten zurück."""
+    ids = list(
+        session.scalars(
+            select(Agent.id).where(
+                Agent.enabled.is_(True), Agent.status.in_([AgentStatus.OFFLINE, AgentStatus.ERROR])
+            )
+        )
+    )
+    ready = 0
+    for agent_id in ids:
+        try:
+            agent = check_health(session, agent_id, actor=ActorKind.SYSTEM)
+        except Exception:  # ein defekter Agent darf die Prüfung der anderen nicht verhindern
+            session.rollback()
+            log.warning(
+                "Automatische Agentenprüfung fehlgeschlagen", extra={"agent_id": agent_id}, exc_info=True
+            )
+            continue
+        ready += agent.status is AgentStatus.READY
+    return ready
+
+
+def check_health(session: Session, agent_id: str, actor: ActorKind = ActorKind.USER) -> Agent:
     """Prüft über den Adapter, ob der Agent erreichbar ist, und setzt den Status entsprechend."""
     agent = get(session, agent_id)
+    previous = agent.status
     if not agent.enabled:
         raise ConflictError(f"Agent „{agent.name}“ ist deaktiviert.")
     if agent.status is AgentStatus.BUSY:
@@ -284,12 +313,14 @@ def check_health(session: Session, agent_id: str) -> Agent:
     result = adapter.health()
     agent.status = AgentStatus.READY if result.reachable else AgentStatus.ERROR
     agent.status_reason = result.detail
-    events.record(
-        session,
-        "agent.health_checked",
-        actor_kind=ActorKind.USER,
-        agent_id=agent.id,
-        data={"reachable": result.reachable, "detail": result.detail, "version": result.version},
-    )
+    # Automatische Prüfungen nur bei Statuswechsel protokollieren, sonst füllt die Schleife das Log.
+    if actor is ActorKind.USER or agent.status is not previous:
+        events.record(
+            session,
+            "agent.health_checked",
+            actor_kind=actor,
+            agent_id=agent.id,
+            data={"reachable": result.reachable, "detail": result.detail, "version": result.version},
+        )
     session.commit()
     return agent

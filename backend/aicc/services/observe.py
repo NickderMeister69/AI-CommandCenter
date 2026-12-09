@@ -41,10 +41,12 @@ from aicc.models import (
     Task,
     utcnow,
 )
-from aicc.services import events
+from aicc.services import events, procwatch
 from aicc.services.errors import ValidationFailedError
 
 MAIN_AGENT = "main"
+# Vom Backend erkannte Enden (kein SessionEnd erhalten). Meldet sich die Sitzung doch wieder, lebt sie weiter.
+AUTO_END_REASONS = frozenset({"process_exited", "heartbeat_timeout"})
 STALE_AFTER = timedelta(hours=12)
 _TEXT_LIMIT = 500
 _SUMMARY_LIMIT = 300
@@ -270,13 +272,42 @@ def _note_delegation(
     return task_id
 
 
-def ingest(db: Session, payload: dict[str, Any], *, account: str, capture: CaptureLevel) -> str:
-    """Verarbeitet ein Hook-Ereignis. Gibt den Ereignisnamen zurück."""
+def _remember_process(obs: ObservedSession, peer: tuple[int, int]) -> None:
+    """Merkt sich den Claude-Code-Prozess, der den Hook geschickt hat (lokal über die TCP-Tabelle)."""
+    pid = procwatch.connection_owner(*peer)
+    if pid == os.getpid():
+        pid = None
+    try:
+        started = procwatch.process_started(pid) if pid else None
+    except PermissionError:
+        started = None
+    obs.process_id = pid
+    obs.process_started = started
+
+
+def ingest(
+    db: Session,
+    payload: dict[str, Any],
+    *,
+    account: str,
+    capture: CaptureLevel,
+    peer: tuple[int, int] | None = None,
+) -> str:
+    """Verarbeitet ein Hook-Ereignis. Gibt den Ereignisnamen zurück.
+    peer = (Port des Absenders, eigener Port) der Hook-Verbindung, um den Claude-Code-Prozess zu finden."""
     event = payload.get("hook_event_name")
     if not isinstance(event, str) or not payload.get("session_id"):
         raise ValidationFailedError("hook_event_name und session_id sind erforderlich.")
     full = capture is CaptureLevel.FULL
     obs = _session(db, payload, account, capture)
+    if obs.status is ObservedStatus.ENDED and obs.end_reason in AUTO_END_REASONS and event != "SessionEnd":
+        # Als verloren erkannt, meldet sich aber wieder (z. B. lange Pause ohne bekannten Prozess)
+        obs.status, obs.ended_at, obs.end_reason = ObservedStatus.IDLE, None, None
+        obs.process_id = None
+    # Regulär beendet: verspätete Ereignisse werden aufgezeichnet, öffnen die Sitzung aber nicht wieder
+    closed = obs.status is ObservedStatus.ENDED and event != "SessionStart"
+    if peer is not None and (event == "SessionStart" or obs.process_id is None):
+        _remember_process(obs, peer)
     stray = payload.get("agent_id")
     if event == "SubagentStop" and stray and db.get(ObservedAgent, (obs.id, str(stray))) is None:
         # Stopp ohne Start und ohne Werkzeugaufruf: interner Helfer von Claude Code (z. B. am Antwortende),
@@ -368,21 +399,10 @@ def ingest(db: Session, payload: dict[str, Any], *, account: str, capture: Captu
         obs.status_detail = f"API-Fehler: {str(payload.get('error') or 'unbekannt')[:100]}"
         main.status = ObservedStatus.ERROR
     elif event == "SessionEnd":
-        now = utcnow()
+        reason = str(payload.get("reason") or "other")[:50]
+        _end(db, obs, reason, f"beendet ({reason})")
+    if closed:
         obs.status = ObservedStatus.ENDED
-        obs.ended_at = now
-        obs.end_reason = str(payload.get("reason") or "other")[:50]
-        obs.status_detail = f"beendet ({obs.end_reason})"
-        for a in db.scalars(select(ObservedAgent).where(ObservedAgent.session_id == obs.id)):
-            a.status = ObservedStatus.ENDED
-            a.current_tool = None
-            a.ended_at = a.ended_at or now
-        for c in db.scalars(
-            select(ObservedToolCall).where(
-                ObservedToolCall.session_id == obs.id, ObservedToolCall.status == ObservedToolStatus.RUNNING
-            )
-        ):
-            c.status = ObservedToolStatus.UNKNOWN
 
     events.record(
         db,
@@ -398,6 +418,57 @@ def ingest(db: Session, payload: dict[str, Any], *, account: str, capture: Captu
     )
     db.commit()
     return event
+
+
+def _end(db: Session, obs: ObservedSession, reason: str, detail: str) -> None:
+    """Schließt die Sitzung ab. Verlauf, Agenten und Werkzeugaufrufe bleiben erhalten."""
+    now = utcnow()
+    obs.status = ObservedStatus.ENDED
+    obs.ended_at = now
+    obs.end_reason = reason
+    obs.status_detail = detail
+    for a in db.scalars(select(ObservedAgent).where(ObservedAgent.session_id == obs.id)):
+        a.status = ObservedStatus.ENDED
+        a.current_tool = None
+        a.ended_at = a.ended_at or now
+    for c in db.scalars(
+        select(ObservedToolCall).where(
+            ObservedToolCall.session_id == obs.id, ObservedToolCall.status == ObservedToolStatus.RUNNING
+        )
+    ):
+        c.status = ObservedToolStatus.UNKNOWN
+
+
+def end_lost_sessions(db: Session, *, heartbeat_timeout: timedelta) -> int:
+    """Beendet offene Sitzungen ohne SessionEnd: Prozess beendet (Fenster geschlossen, Absturz) oder –
+    wenn kein Prozess bekannt ist – keine Meldung mehr seit heartbeat_timeout. Gibt die Anzahl zurück."""
+    cutoff = utcnow() - heartbeat_timeout
+    count = 0
+    for obs in list(
+        db.scalars(select(ObservedSession).where(ObservedSession.status != ObservedStatus.ENDED))
+    ):
+        alive = procwatch.is_alive(obs.process_id, obs.process_started) if obs.process_id else None
+        if alive:
+            continue  # Prozess läuft: auch lange Pausen sind kein Ende
+        if alive is False:
+            reason = "process_exited"
+            detail = "Claude-Code-Prozess beendet (Fenster geschlossen oder abgestürzt)"
+        elif obs.last_event_at < cutoff:
+            reason = "heartbeat_timeout"
+            minutes = int(heartbeat_timeout.total_seconds() // 60)
+            detail = f"keine Meldung seit über {minutes} Minuten – vermutlich geschlossen"
+        else:
+            continue
+        _end(db, obs, reason, detail)
+        events.record(
+            db,
+            "observed.SessionLost",
+            actor_kind=ActorKind.SYSTEM,
+            data={"observed_session_id": obs.id, "account": obs.account_label, "status": reason},
+        )
+        count += 1
+    db.commit()
+    return count
 
 
 def mark_stale_sessions(db: Session, *, idle_after: timedelta = STALE_AFTER) -> int:

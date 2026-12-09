@@ -520,6 +520,7 @@ def observe_claude_code(
         payload,
         account=observe.normalize_account(x_aicc_account),
         capture=observe.normalize_capture(x_aicc_capture),
+        peer=(request.client.port, request.url.port or 0) if request.client else None,
     )
     return Response(status_code=204)
 

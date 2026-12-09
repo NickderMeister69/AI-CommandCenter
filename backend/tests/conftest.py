@@ -57,6 +57,8 @@ def settings(tmp_path: Path) -> Settings:
         frontend_dist=str(tmp_path / "keine-oberflaeche"),
         hook_token_file=str(tmp_path / "hook_token"),
         log_json=False,
+        agent_health_interval_s=0,
+        observe_watch_interval_s=0,  # keine echten Ollama-/Claude-Prüfungen im Hintergrund
     )
 
 

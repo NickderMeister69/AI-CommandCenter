@@ -48,3 +48,5 @@ interne Sitzungsdaten werden nicht ausgelesen.
 - Verknüpfung „Agent-Werkzeugaufruf → gestarteter Subagent“ liefern die Hooks nicht direkt; aktuell werden beide
   getrennt angezeigt (Beschreibung des Auftrags am Agent-Aufruf, Ergebnis am Subagenten).
 - Agent-Teams (`TeammateIdle`, `TaskCreated`, `TaskCompleted`) werden derzeit nur als Ereignis protokolliert.
+
+> Ergänzt durch ADR 0022: Erkennung beendeter Sitzungen ohne `SessionEnd` (Fenster geschlossen, Absturz).

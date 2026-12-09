@@ -11,6 +11,7 @@ from typing import Any
 
 from sqlalchemy import (
     JSON,
+    BigInteger,
     Boolean,
     CheckConstraint,
     DateTime,
@@ -344,6 +345,10 @@ class ObservedSession(Base):
     started_at: Mapped[datetime] = mapped_column(TZDateTime(), default=utcnow)
     last_event_at: Mapped[datetime] = mapped_column(TZDateTime(), default=utcnow, index=True)
     ended_at: Mapped[datetime | None] = mapped_column(TZDateTime())
+    # Lokaler Claude-Code-Prozess (aus der Hook-Verbindung ermittelt, ADR 0022): erkennt geschlossene Fenster.
+    # Startzeit als Windows-FILETIME, damit eine wiederverwendete PID nicht als „lebt noch“ gilt.
+    process_id: Mapped[int | None] = mapped_column(Integer)
+    process_started: Mapped[int | None] = mapped_column(BigInteger)
     # Angemeldetes Konto laut Telemetrie-Attribut user.email (nur bei OAuth-Anmeldung vorhanden)
     account_email: Mapped[str | None] = mapped_column(String(320))
     claude_version: Mapped[str | None] = mapped_column(String(50))
