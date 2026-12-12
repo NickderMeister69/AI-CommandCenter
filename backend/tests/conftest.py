@@ -39,6 +39,8 @@ def claude_cli(monkeypatch: pytest.MonkeyPatch) -> FakeClaudeCli:
     monkeypatch.setattr(hooks_install, "_claude", fake)
     command = ["uv", "run", "python", "-m", "aicc", "mcp"]
     monkeypatch.setattr(hooks_install, "mcp_command", lambda backend_dir=None: command)
+    # setx würde den echten AICC_HOOK_TOKEN des Benutzers mit dem Test-Token überschreiben (Hooks dann 401)
+    monkeypatch.setattr(hooks_install, "set_token_env", lambda token: "Token gesetzt (Test).")
     return fake
 
 
