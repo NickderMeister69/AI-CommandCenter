@@ -8,9 +8,12 @@ import { useLiveQuery } from "../live";
 
 function DayChart({ data }: { data: UsageOverview }) {
   const max = Math.max(1, ...data.by_day.map((d) => d.total_tokens));
+  // Ab gut einem Monat passen keine Beschriftungen mehr unter die Balken: nur noch Anfang und Ende.
+  const many = data.by_day.length > 31;
+  const labelled = many ? [...data.by_day.slice(0, 1), ...data.by_day.slice(-1)] : data.by_day;
   return (
     <figure aria-label="Tokens je Tag">
-      <div className="flex h-40 items-end gap-2">
+      <div className={`flex h-40 items-end ${many ? "gap-px" : "gap-2"}`}>
         {data.by_day.map((d) => {
           const height = (d.total_tokens / max) * 100;
           return (
@@ -26,10 +29,13 @@ function DayChart({ data }: { data: UsageOverview }) {
           );
         })}
       </div>
-      <div className="mt-1 flex gap-2 text-center text-xs text-slate-500">
-        {data.by_day.map((d) => (
-          <span key={d.day} className="tnum flex-1">
-            {new Date(`${d.day}T12:00:00Z`).toLocaleDateString("de-DE", { weekday: "short", day: "numeric" })}
+      <div className={`mt-1 flex gap-2 text-center text-xs text-slate-500 ${many ? "justify-between" : ""}`}>
+        {labelled.map((d) => (
+          <span key={d.day} className={many ? "tnum" : "tnum flex-1"}>
+            {new Date(`${d.day}T12:00:00Z`).toLocaleDateString(
+              "de-DE",
+              many ? { day: "numeric", month: "short", year: "numeric" } : { weekday: "short", day: "numeric" },
+            )}
           </span>
         ))}
       </div>
@@ -54,14 +60,14 @@ function ClaudeCodeUsage() {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <h2 className="text-xl text-slate-50">Claude Code</h2>
         <div role="group" aria-label="Zeitraum" className="glass flex gap-0.5 rounded-lg border border-slate-800 p-0.5 text-sm">
-          {[1, 7, 30].map((n) => (
+          {[1, 7, 30, 0].map((n) => (
             <button
               key={n}
               aria-pressed={days === n}
               onClick={() => setDays(n)}
               className={`rounded-md px-3 py-1 ${days === n ? "bg-sky-950 font-medium text-slate-50 shadow-[inset_0_0_0_1px_var(--a-line)]" : "text-slate-400 hover:text-slate-200"}`}
             >
-              {n === 1 ? "Heute" : `${n} Tage`}
+              {n === 0 ? "Gesamt" : n === 1 ? "Heute" : `${n} Tage`}
             </button>
           ))}
         </div>
@@ -69,7 +75,15 @@ function ClaudeCodeUsage() {
       <ErrorBox error={usage.error} />
       {d && (
         <div className="grid gap-6 xl:grid-cols-[2fr_3fr]">
-          <Card title={days === 1 ? "Heute" : `Letzte ${days} Tage`}>
+          <Card
+            title={
+              days === 0
+                ? `Gesamt seit ${new Date(d.since).toLocaleDateString("de-DE", { timeZone: "UTC" })}`
+                : days === 1
+                  ? "Heute"
+                  : `Letzte ${days} Tage`
+            }
+          >
             <TokenMeter totals={d.total} />
           </Card>
           <Card title="Je Tag">{d.days > 1 ? <DayChart data={d} /> : <TokenMeter totals={d.today} caption="heute" />}</Card>
@@ -126,7 +140,8 @@ function ClaudeCodeUsage() {
       )}
       <p className="text-xs text-slate-500">
         Quelle: OpenTelemetry-Ereignisse von Claude Code. Tokens sind vom Anbieter gemeldet, Kosten laut Claude Code geschätzt
-        und nicht die Abrechnung. Tage in UTC.
+        und nicht die Abrechnung. Tage in UTC. Erfasst ist nur, was seit dem Einrichten der Telemetrie lief; beobachtete
+        Sitzungen werden nach 30 Tagen (Standard) samt Verbrauch gelöscht.
       </p>
     </section>
   );

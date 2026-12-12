@@ -143,7 +143,7 @@ Schreibende Anfragen brauchen den Header `X-AICC-Client` (Schutz vor fremden Web
 | POST | `/api/observe/claude-code` | Empfang der Claude-Code-Hooks (Token erforderlich) |
 | GET | `/api/network/stats` | Auslastung (letzte 60 min) und Tokens je Sekunde je Agent, nur aus gemessenen Zeiten |
 | GET | `/api/observe/sessions` · `/api/observe/sessions/{id}` | Beobachtete Sitzungen mit Agenten, Werkzeugaufrufen, Verbrauch und Delegationen |
-| GET | `/api/observe/usage?days=7` | Claude-Code-Verbrauch gesamt, heute, je Konto, Modell, Tag |
+| GET | `/api/observe/usage?days=7` | Claude-Code-Verbrauch gesamt, heute, je Konto, Modell, Tag; `days=0` = alles Gespeicherte (Seite „Verbrauch“ → „Gesamt“, Aufbewahrung 30 Tage) |
 | POST | `/api/otel/v1/logs` | Empfang der OpenTelemetry-Ereignisse von Claude Code (OTLP/HTTP, JSON) |
 | GET | `/api/claude/accounts` | Konten mit Anmeldestatus, Standardkonto, Anbindung, Aktivität (`refresh=true` prüft neu) |
 | POST/DELETE | `/api/claude/profiles` · `/api/claude/profiles/{id}` | Konto anlegen / aus der Liste entfernen |

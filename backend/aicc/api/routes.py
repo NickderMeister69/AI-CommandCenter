@@ -591,7 +591,7 @@ def get_observed_session(
 
 
 @router.get("/observe/usage", response_model=UsageOverviewRead)
-def observed_usage(session: SessionDep, days: Annotated[int, Query(ge=1, le=90)] = 7) -> UsageOverviewRead:
+def observed_usage(session: SessionDep, days: Annotated[int, Query(ge=0, le=90)] = 7) -> UsageOverviewRead:
     return UsageOverviewRead.model_validate(telemetry.usage_overview(session, days=days))
 
 

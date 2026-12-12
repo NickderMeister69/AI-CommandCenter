@@ -212,6 +212,29 @@ def test_usage_overview_groups_by_account_model_and_day(client: TestClient) -> N
     assert data["by_day"][-1]["api_request_count"] == 2
 
 
+def test_usage_overview_days_zero_covers_everything(client: TestClient) -> None:
+    from datetime import timedelta
+
+    from aicc.models import utcnow
+
+    old = utcnow() - timedelta(days=100)
+    body = _export(
+        _api_request("a1", **{"event.timestamp": old.isoformat()}),
+        _api_request("a2", **{"event.timestamp": utcnow().isoformat()}),
+    )
+    assert _post(client, body) == 200
+
+    week = client.get("/api/observe/usage", params={"days": 7}).json()
+    assert week["total"]["api_request_count"] == 1
+
+    data = client.get("/api/observe/usage", params={"days": 0}).json()
+    assert data["total"]["api_request_count"] == 2
+    assert data["since"].startswith(old.date().isoformat())
+    assert data["days"] == 101
+    assert len(data["by_day"]) == 101
+    assert data["by_day"][0]["api_request_count"] == 1
+
+
 def test_usage_event_is_published(client: TestClient) -> None:
     assert _post(client, _export(_api_request("e1"))) == 200
     types = [e["type"] for e in client.get("/api/events").json()]

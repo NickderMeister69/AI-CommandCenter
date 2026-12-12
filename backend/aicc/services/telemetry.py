@@ -24,7 +24,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from aicc.domain.enums import ActorKind, ObservedStatus
@@ -355,8 +355,11 @@ class UsageTotals:
 
 
 def usage_overview(db: Session, *, days: int, now: datetime | None = None) -> dict[str, Any]:
-    """Verbrauch der letzten `days` Tage (UTC): gesamt, heute, je Konto, je Modell, je Tag."""
+    """Verbrauch der letzten `days` Tage (UTC; 0 = alles): gesamt, heute, je Konto, Modell, Tag."""
     now = now or utcnow()
+    if days == 0:
+        first = db.scalar(select(func.min(ObservedApiRequest.occurred_at))) or now
+        days = max(1, (now.date() - first.date()).days + 1)
     start = (now - timedelta(days=days - 1)).replace(hour=0, minute=0, second=0, microsecond=0)
     today = now.replace(hour=0, minute=0, second=0, microsecond=0)
     rows = db.execute(
