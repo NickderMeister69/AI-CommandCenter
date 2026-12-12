@@ -758,6 +758,9 @@ def teardown_claude_profile(request: Request, session: SessionDep, profile_id: i
 
 
 # ------------------------------------------------------------------ WebSocket
+WS_BACKLOG = 1000
+
+
 @ws_router.websocket("/ws/events")
 async def events_stream(websocket: WebSocket, after_id: int | None = None) -> None:
     """Live-Ereignisstrom. Mit `after_id` werden verpasste Ereignisse zuerst nachgeliefert."""
@@ -769,9 +772,8 @@ async def events_stream(websocket: WebSocket, after_id: int | None = None) -> No
         if after_id is not None:
             session: Session = websocket.app.state.session_factory()
             try:
-                backlog = [
-                    event_to_dict(e) for e in events.list_events(session, after_id=after_id, limit=1000)
-                ]
+                found = events.list_events(session, after_id=after_id, limit=WS_BACKLOG, newest=True)
+                backlog = [event_to_dict(e) for e in found]
             finally:
                 session.close()
             for payload in backlog:

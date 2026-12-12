@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import pytest
 from fastapi.testclient import TestClient
 
+from aicc.api import routes
 from tests.conftest import make_task
 
 
@@ -22,6 +24,16 @@ def test_websocket_backlog_after_id(client: TestClient) -> None:
         assert ev["id"] == 2
         ready = ws.receive_json()
         assert ready == {"type": "stream.ready", "data": {"last_id": 2}}
+
+
+def test_websocket_backlog_skips_to_newest(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Mehr Ereignisse als die Nachlieferung fasst: die neuesten kommen, nicht die ältesten."""
+    monkeypatch.setattr(routes, "WS_BACKLOG", 2)
+    for title in "abc":
+        make_task(client, title=title)
+    with client.websocket_connect("ws://127.0.0.1/ws/events?after_id=0") as ws:
+        assert [ws.receive_json()["id"], ws.receive_json()["id"]] == [2, 3]
+        assert ws.receive_json() == {"type": "stream.ready", "data": {"last_id": 3}}
 
 
 def test_rolled_back_change_produces_no_event(client: TestClient) -> None:

@@ -140,12 +140,15 @@ def list_events(
     task_id: str | None = None,
     agent_id: str | None = None,
     limit: int = 200,
+    newest: bool = False,
 ) -> list[Event]:
-    stmt = select(Event).order_by(Event.id)
+    """Aufsteigend nach ID; `newest` behält bei Überlänge die neuesten statt der ältesten."""
+    stmt = select(Event).order_by(Event.id.desc() if newest else Event.id)
     if after_id is not None:
         stmt = stmt.where(Event.id > after_id)
     if task_id is not None:
         stmt = stmt.where(Event.task_id == task_id)
     if agent_id is not None:
         stmt = stmt.where(Event.agent_id == agent_id)
-    return list(session.scalars(stmt.limit(limit)))
+    found = list(session.scalars(stmt.limit(limit)))
+    return found[::-1] if newest else found
