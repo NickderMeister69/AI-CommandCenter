@@ -23,5 +23,7 @@
 | [0019](0019-agent-zu-agent-kommunikation.md) | Agent-zu-Agent-Kommunikation über Marker im gemeinsamen Aufgabenbereich | angenommen |
 | [0020](0020-korrekturquote-als-stufenkriterium.md) | Korrekturquote als Kriterium der Freigabestufe | angenommen |
 | [0021](0021-kosten-und-laufzeit-in-der-policy.md) | Kosten und Laufzeit in der Orchestrator-Policy | angenommen |
+| [0022](0022-beendete-claude-code-sitzungen-erkennen.md) | Beendete Claude-Code-Sitzungen erkennen | angenommen |
+| [0023](0023-tageswerte-des-verbrauchs-dauerhaft.md) | Tageswerte des Verbrauchs dauerhaft speichern | angenommen |
 
 Vorlage: Kontext · Entscheidung · Alternativen · Konsequenzen.

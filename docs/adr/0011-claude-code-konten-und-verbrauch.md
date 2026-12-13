@@ -58,7 +58,7 @@ Hooks (ADR 0010) liefern weder Tokens noch das angemeldete Konto.
 - Neue Tabellen `observed_api_requests`, `claude_profiles`; Zusatzspalten an `observed_sessions/agents`
   (Migration 0004, Datenerhalt getestet).
 - Die E-Mail des Kontos wird lokal in der Datenbank gespeichert (personenbezogen, nur lokal; Aufbewahrung wie
-  beobachtete Sitzungen, 30 Tage).
+  beobachtete Sitzungen, 30 Tage; in den Tagessummen des Verbrauchs unbefristet, ADR 0023).
 
 ## Nicht möglich
 - Claude-App (Chat): keine offizielle Schnittstelle, weder Konto noch Verbrauch.

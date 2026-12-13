@@ -140,8 +140,8 @@ function ClaudeCodeUsage() {
       )}
       <p className="text-xs text-slate-500">
         Quelle: OpenTelemetry-Ereignisse von Claude Code. Tokens sind vom Anbieter gemeldet, Kosten laut Claude Code geschätzt
-        und nicht die Abrechnung. Tage in UTC. Erfasst ist nur, was seit dem Einrichten der Telemetrie lief; beobachtete
-        Sitzungen werden nach 30 Tagen (Standard) samt Verbrauch gelöscht.
+        und nicht die Abrechnung. Tage in UTC. Erfasst ist nur, was seit dem Einrichten der Telemetrie lief; Sitzungsdetails
+        werden nach 30 Tagen (Standard) gelöscht, die Tageswerte je Konto und Modell bleiben erhalten.
       </p>
     </section>
   );

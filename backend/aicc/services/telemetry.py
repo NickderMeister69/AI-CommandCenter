@@ -21,14 +21,14 @@ from __future__ import annotations
 import hashlib
 import json
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from aicc.domain.enums import ActorKind, ObservedStatus
-from aicc.models import ObservedAgent, ObservedApiRequest, ObservedSession, utcnow
+from aicc.models import ObservedAgent, ObservedApiRequest, ObservedSession, ObservedUsageDay, utcnow
 from aicc.services import events
 from aicc.services.errors import ValidationFailedError
 
@@ -338,6 +338,15 @@ class UsageTotals:
         else:
             self.cost_usd_micros += req.cost_usd_micros
 
+    def add_day(self, day: ObservedUsageDay) -> None:
+        self.input_tokens += day.input_tokens
+        self.output_tokens += day.output_tokens
+        self.cache_read_tokens += day.cache_read_tokens
+        self.cache_creation_tokens += day.cache_creation_tokens
+        self.api_request_count += day.api_request_count
+        self.cost_usd_micros += day.cost_usd_micros
+        self.cost_complete = self.cost_complete and day.cost_complete
+
     def as_dict(self) -> dict[str, Any]:
         return {
             "input_tokens": self.input_tokens,
@@ -358,8 +367,11 @@ def usage_overview(db: Session, *, days: int, now: datetime | None = None) -> di
     """Verbrauch der letzten `days` Tage (UTC; 0 = alles): gesamt, heute, je Konto, Modell, Tag."""
     now = now or utcnow()
     if days == 0:
-        first = db.scalar(select(func.min(ObservedApiRequest.occurred_at))) or now
-        days = max(1, (now.date() - first.date()).days + 1)
+        first = (db.scalar(select(func.min(ObservedApiRequest.occurred_at))) or now).date()
+        kept = db.scalar(select(func.min(ObservedUsageDay.day)))
+        if kept:
+            first = min(first, date.fromisoformat(kept))
+        days = max(1, (now.date() - first).days + 1)
     start = (now - timedelta(days=days - 1)).replace(hour=0, minute=0, second=0, microsecond=0)
     today = now.replace(hour=0, minute=0, second=0, microsecond=0)
     rows = db.execute(
@@ -378,6 +390,17 @@ def usage_overview(db: Session, *, days: int, now: datetime | None = None) -> di
         by_account.setdefault((label or "", email or ""), UsageTotals()).add(req)
         by_model.setdefault(req.model or "", UsageTotals()).add(req)
         by_day.setdefault(req.occurred_at.date().isoformat(), UsageTotals()).add(req)
+    # Tagessummen bereits gelöschter Sitzungen (ADR 0023)
+    for kept_day in db.scalars(
+        select(ObservedUsageDay).where(ObservedUsageDay.day >= start.date().isoformat())
+    ):
+        total.add_day(kept_day)
+        if kept_day.day >= today.date().isoformat():
+            today_totals.add_day(kept_day)
+        account = (kept_day.account_label, kept_day.account_email)
+        by_account.setdefault(account, UsageTotals()).add_day(kept_day)
+        by_model.setdefault(kept_day.model, UsageTotals()).add_day(kept_day)
+        by_day.setdefault(kept_day.day, UsageTotals()).add_day(kept_day)
     day_keys = [(start + timedelta(days=i)).date().isoformat() for i in range(days)]
     return {
         "days": days,

@@ -34,7 +34,7 @@ werden, ob eine Freigabe aussteht.
    Anbieter gemeldet“. Werkzeuge ohne gemeldetes Ende werden bei Sitzungsende „Ende nicht gemeldet“, nicht „ok“.
    Sitzungen ohne Lebenszeichen seit 12 h werden nach Neustart nicht mehr als „arbeitet“ angezeigt.
 7. **Aufbewahrung:** beobachtete Sitzungen älter als 30 Tage (`AICC_OBSERVE_RETENTION_DAYS`) werden beim Start
-   gelöscht.
+   gelöscht. Die Tagessummen des Verbrauchs bleiben erhalten (ADR 0023).
 8. **Installation** per `python -m aicc hooks install|uninstall|status` (Wrapper
    `scripts/install-claude-hooks.ps1`): Sicherungskopie, nur eigene Einträge ändern, ungültiges JSON nie
    überschreiben, UTF-8 ohne BOM, atomar.

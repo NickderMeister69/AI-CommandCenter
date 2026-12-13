@@ -38,6 +38,7 @@ from aicc.models import (
     ObservedDelegation,
     ObservedSession,
     ObservedToolCall,
+    ObservedUsageDay,
     Task,
     utcnow,
 )
@@ -488,12 +489,51 @@ def mark_stale_sessions(db: Session, *, idle_after: timedelta = STALE_AFTER) -> 
     return count
 
 
+def _keep_daily_usage(db: Session, session_ids: list[str]) -> None:
+    """Addiert den Verbrauch der Sitzungen auf die Tagessummen (ADR 0023); ohne Commit."""
+    rows = db.execute(
+        select(ObservedApiRequest, ObservedSession.account_label, ObservedSession.account_email)
+        .join(ObservedSession, ObservedSession.id == ObservedApiRequest.session_id)
+        .where(ObservedApiRequest.session_id.in_(session_ids))
+    )
+    days: dict[tuple[str, str, str, str], ObservedUsageDay] = {}
+    for req, label, email in rows.all():
+        key = (req.occurred_at.date().isoformat(), label or "", email or "", req.model or "")
+        day = days.get(key) or db.get(ObservedUsageDay, key)
+        if day is None:
+            day = ObservedUsageDay(
+                day=key[0],
+                account_label=key[1],
+                account_email=key[2],
+                model=key[3],
+                input_tokens=0,
+                output_tokens=0,
+                cache_read_tokens=0,
+                cache_creation_tokens=0,
+                cost_usd_micros=0,
+                api_request_count=0,
+                cost_complete=True,
+            )
+            db.add(day)
+        days[key] = day
+        day.input_tokens += req.input_tokens
+        day.output_tokens += req.output_tokens
+        day.cache_read_tokens += req.cache_read_tokens
+        day.cache_creation_tokens += req.cache_creation_tokens
+        day.api_request_count += 1
+        if req.cost_usd_micros is None:
+            day.cost_complete = False
+        else:
+            day.cost_usd_micros += req.cost_usd_micros
+
+
 def purge_old(db: Session, retention_days: int) -> int:
     if retention_days <= 0:
         return 0
     cutoff = utcnow() - timedelta(days=retention_days)
     old = list(db.scalars(select(ObservedSession.id).where(ObservedSession.last_event_at < cutoff)))
     if old:
+        _keep_daily_usage(db, old)  # gleiche Transaktion wie das Löschen: nichts zählt doppelt
         db.execute(delete(ObservedApiRequest).where(ObservedApiRequest.session_id.in_(old)))
         db.execute(delete(ObservedToolCall).where(ObservedToolCall.session_id.in_(old)))
         db.execute(delete(ObservedAgent).where(ObservedAgent.session_id.in_(old)))

@@ -259,6 +259,40 @@ def test_old_sessions_purge_includes_api_requests(client: TestClient) -> None:
         assert db.scalar(select(func.count()).select_from(ObservedApiRequest)) == 0
 
 
+def test_purge_keeps_daily_usage(client: TestClient) -> None:
+    from datetime import timedelta
+
+    from sqlalchemy import func, select
+
+    from aicc.models import ObservedApiRequest, ObservedSession, ObservedUsageDay, utcnow
+    from aicc.services import observe, telemetry
+
+    def purge(db, sid: str) -> None:  # type: ignore[no-untyped-def]
+        obs = db.get(ObservedSession, sid)
+        assert obs is not None
+        obs.last_event_at = utcnow() - timedelta(days=40)
+        db.commit()
+        assert observe.purge_old(db, 30) == 1
+
+    old = utcnow() - timedelta(days=45)
+    assert _post(client, _export(_api_request("k1"))) == 200
+    assert _post(client, _export(_api_request("k2", **{"session.id": "zweite"}))) == 200
+    with client.app.state.session_factory() as db:  # type: ignore[attr-defined]
+        for req in db.scalars(select(ObservedApiRequest)):
+            req.occurred_at = old
+        db.commit()
+        before = telemetry.usage_overview(db, days=0)
+        purge(db, SID)
+        purge(db, "zweite")  # gleicher Tag, gleiches Konto und Modell: eine Zeile
+        assert db.scalar(select(func.count()).select_from(ObservedApiRequest)) == 0
+        assert db.scalar(select(func.count()).select_from(ObservedUsageDay)) == 1
+        after = telemetry.usage_overview(db, days=0)
+        for key in ("total", "by_account", "by_model", "by_day", "since"):
+            assert after[key] == before[key]
+        assert after["total"]["api_request_count"] == 2
+        assert telemetry.usage_overview(db, days=7)["total"]["api_request_count"] == 0
+
+
 def test_session_without_hooks_gets_label_from_same_email(client: TestClient) -> None:
     token = client.app.state.hook_token  # type: ignore[attr-defined]
     headers = {"X-AICC-Hook-Token": token, "X-AICC-Account": "privat", "X-AICC-Capture": "metadata"}

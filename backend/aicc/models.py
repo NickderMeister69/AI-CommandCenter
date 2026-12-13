@@ -436,6 +436,27 @@ class ObservedApiRequest(Base):
     occurred_at: Mapped[datetime] = mapped_column(TZDateTime(), default=utcnow, index=True)
 
 
+class ObservedUsageDay(Base):
+    """Tagessumme je Konto und Modell; bleibt erhalten, wenn die Sitzungen gelöscht sind (ADR 0023).
+
+    Fehlende Angaben stehen als "" im Schlüssel, damit je Kombination nur eine Zeile entsteht.
+    """
+
+    __tablename__ = "observed_usage_daily"
+
+    day: Mapped[str] = mapped_column(String(10), primary_key=True)  # UTC, JJJJ-MM-TT
+    account_label: Mapped[str] = mapped_column(String(200), primary_key=True)
+    account_email: Mapped[str] = mapped_column(String(320), primary_key=True)
+    model: Mapped[str] = mapped_column(String(200), primary_key=True)
+    input_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    output_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    cache_read_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    cache_creation_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    cost_usd_micros: Mapped[int] = mapped_column(Integer, default=0)
+    api_request_count: Mapped[int] = mapped_column(Integer, default=0)
+    cost_complete: Mapped[bool] = mapped_column(Boolean, default=True)
+
+
 class ClaudeProfile(Base):
     """Ein Claude-Code-Konto als eigener Konfigurationsordner (CLAUDE_CONFIG_DIR).
 
