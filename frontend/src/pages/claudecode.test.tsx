@@ -80,6 +80,39 @@ describe("Claude Code live", () => {
     expect(screen.getByText("12 ms")).toBeInTheDocument();
   });
 
+  it("zeigt Projekt, Modell und abgeleiteten Zustand; geschätzte Zustände sind markiert", async () => {
+    const withState = {
+      ...session, project: "Shop",
+      state: { phase: "inference", basis: "estimated", reason: "Anfrage läuft, kein Werkzeug offen" },
+    };
+    mockFetch({
+      ...base,
+      "/api/observe/sessions?active_only=true": [withState],
+      "/api/observe/sessions/s1": { ...detail, ...withState, last_usage_at: now },
+    });
+    renderAt("/claude-code", "/claude-code", <ClaudeCode />);
+    await screen.findByLabelText("Agent Haupt-Agent"); // Detailansicht geladen
+    expect(screen.getAllByText("Inferenz läuft (geschätzt)")).toHaveLength(2);
+    expect(screen.getAllByText("Shop").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("claude-test").length).toBeGreaterThan(0);
+    expect(screen.getByText(/gemeldet nach Abschluss/)).toBeInTheDocument();
+  });
+
+  it("zeigt fehlende Angaben als nicht verfügbar bzw. nicht zugeordnet", async () => {
+    const bare = { ...session, model: null, project: null };
+    mockFetch({
+      ...base,
+      "/api/observe/sessions?active_only=true": [bare],
+      "/api/observe/sessions/s1": { ...detail, ...bare },
+    });
+    renderAt("/claude-code", "/claude-code", <ClaudeCode />);
+    await screen.findByLabelText("Agent Haupt-Agent"); // Detailansicht geladen
+    expect(screen.getAllByText("Projekt nicht zugeordnet")).toHaveLength(2);
+    expect(screen.getByText("Modell nicht verfügbar")).toBeInTheDocument();
+    // Ohne state (älteres Backend) und ohne Telemetrie: nichts erfinden
+    expect(screen.getAllByText("nicht verfügbar").length).toBeGreaterThanOrEqual(3);
+  });
+
   it("filtert nach Konto", async () => {
     mockFetch({
       ...base,

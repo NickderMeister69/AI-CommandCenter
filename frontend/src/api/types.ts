@@ -347,8 +347,22 @@ export interface ObservedDelegation {
   created_at: string;
 }
 
+/** Abgeleiteter Sitzungszustand (ADR 0025): bei jeder Abfrage berechnet, nicht gespeichert. */
+export type SessionPhase = "exists" | "active" | "request" | "inference" | "ended" | "stale";
+
+export interface SessionState {
+  phase: SessionPhase;
+  /** measured = durch ein Ereignis belegt; estimated = aus Zeit oder fehlenden Ereignissen gefolgert */
+  basis: "measured" | "estimated";
+  reason: string;
+}
+
 export interface ObservedSession {
   id: string;
+  /** Abgeleiteter Zustand; fehlt bei älteren Backends */
+  state?: SessionState | null;
+  /** Name des Projekts, in dessen Ordner die Sitzung läuft; null = nicht zugeordnet */
+  project?: string | null;
   source: string;
   account_label: string;
   capture: "full" | "metadata";

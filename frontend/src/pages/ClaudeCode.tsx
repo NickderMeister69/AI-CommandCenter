@@ -6,7 +6,7 @@ import { AccountsPanel } from "../components/AccountsPanel";
 import { totalOf } from "../claude";
 import { Cost, TokenMeter, UsageBar } from "../components/TokenMeter";
 import { Badge, Card, Empty, ErrorBox, ghostButtonCls, inputCls, Lamp, PageHeader } from "../components/ui";
-import { formatCompact, formatInt, formatTime, formatUsd, observedLabel } from "../labels";
+import { formatCompact, formatInt, formatTime, formatUsd, observedLabel, sessionStateText } from "../labels";
 import { useLiveQuery } from "../live";
 
 const observedTone = { active: "warn", waiting_user: "bad", idle: "ok", ended: "neutral", error: "bad" } as const;
@@ -116,15 +116,27 @@ function SessionDetail({ id }: { id: string }) {
           {s.account_email && <span className="text-sm text-slate-300">angemeldet als {s.account_email}</span>}
         </div>
         <p className="text-sm text-slate-400">{s.status_detail}</p>
+        <p className="text-sm">
+          <span className="text-slate-400">Zustand </span>
+          {sessionStateText(s.state)}
+          {s.state && <span className="text-slate-400"> – {s.state.reason}</span>}
+        </p>
       </div>
 
       <TokenMeter totals={s.usage?.total ?? s} caption="in dieser Sitzung" />
 
       <dl className="grid gap-x-6 gap-y-1 border-y border-slate-800 py-3 text-sm break-words md:grid-cols-2">
-        <div><dt className="inline text-slate-400">Ordner </dt><dd className="inline font-mono text-xs">{s.cwd ?? "–"}</dd></div>
-        <div><dt className="inline text-slate-400">Modell </dt><dd className="inline">{s.model ?? "nicht gemeldet"}</dd></div>
+        <div><dt className="inline text-slate-400">Projekt </dt><dd className="inline">{s.project ?? "Projekt nicht zugeordnet"}</dd></div>
+        <div><dt className="inline text-slate-400">Ordner </dt><dd className="inline font-mono text-xs">{s.cwd ?? "nicht verfügbar"}</dd></div>
+        <div><dt className="inline text-slate-400">Modell </dt><dd className="inline">{s.model ?? "nicht verfügbar"}</dd></div>
         <div><dt className="inline text-slate-400">Gestartet </dt><dd className="inline">{formatTime(s.started_at)}</dd></div>
-        <div><dt className="inline text-slate-400">Letztes Ereignis </dt><dd className="inline">{formatTime(s.last_event_at)}</dd></div>
+        <div><dt className="inline text-slate-400">Letzte Aktivität </dt><dd className="inline">{formatTime(s.last_event_at)}</dd></div>
+        <div>
+          <dt className="inline text-slate-400">Letzte Modellanfrage </dt>
+          <dd className="inline">
+            {s.last_usage_at ? `${formatTime(s.last_usage_at)} (gemeldet nach Abschluss)` : "nicht verfügbar"}
+          </dd>
+        </div>
         <div>
           <dt className="inline text-slate-400">Eingaben, Werkzeuge, Fehler </dt>
           <dd className="tnum inline">{s.prompt_count} / {s.tool_count} / {s.error_count + s.api_error_count}</dd>
@@ -259,7 +271,9 @@ function SessionRow({ s, selected, onSelect }: { s: ObservedSession; selected: b
         </span>
       </span>
       <span className="mt-1 flex flex-wrap gap-x-3 text-xs text-slate-400">
-        <span>{observedLabel[s.status]}</span>
+        <span className="text-slate-200">{s.project ?? "Projekt nicht zugeordnet"}</span>
+        <span title={s.state?.reason}>{sessionStateText(s.state)}</span>
+        <span className="font-mono">{s.model ?? "Modell nicht verfügbar"}</span>
         {s.account_label && <span className="text-sky-300">{s.account_label}</span>}
         <span>
           {s.agents.length} Agent{s.agents.length === 1 ? "" : "en"}

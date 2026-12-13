@@ -420,6 +420,14 @@ class ObservedDelegationRead(ORMModel):
     created_at: datetime
 
 
+class SessionStateRead(BaseModel):
+    """Abgeleiteter Zustand (ADR 0025): measured = durch Ereignis belegt, estimated = gefolgert."""
+
+    phase: Literal["exists", "active", "request", "inference", "ended", "stale"]
+    basis: Literal["measured", "estimated"]
+    reason: str
+
+
 class ObservedSessionRead(ORMModel):
     id: str
     source: str
@@ -453,6 +461,9 @@ class ObservedSessionRead(ORMModel):
     # Aufgaben, die diese Sitzung über den MCP-Server delegiert bzw. bearbeitet hat
     delegations: list[ObservedDelegationRead] = Field(default_factory=list)
     agents: list[ObservedAgentRead] = Field(default_factory=list)
+    # Abgeleitet bei der Abfrage, nicht gespeichert (ADR 0025)
+    state: SessionStateRead | None = None
+    project: str | None = None  # Projekt, in dessen Ordner die Sitzung läuft; None = nicht zugeordnet
 
 
 # ------------------------------------------------------------------ Verbrauch (OpenTelemetry)

@@ -25,5 +25,7 @@
 | [0021](0021-kosten-und-laufzeit-in-der-policy.md) | Kosten und Laufzeit in der Orchestrator-Policy | angenommen |
 | [0022](0022-beendete-claude-code-sitzungen-erkennen.md) | Beendete Claude-Code-Sitzungen erkennen | angenommen |
 | [0023](0023-tageswerte-des-verbrauchs-dauerhaft.md) | Tageswerte des Verbrauchs dauerhaft speichern | angenommen |
+| [0024](0024-sitzung-nach-sessionend-other-fortsetzen.md) | Sitzung nach `SessionEnd` mit Grund „other“ fortsetzen | angenommen |
+| [0025](0025-abgeleitete-sitzungszustaende.md) | Abgeleitete Zustände beobachteter Claude-Code-Sitzungen | angenommen |
 
 Vorlage: Kontext · Entscheidung · Alternativen · Konsequenzen.

@@ -145,6 +145,98 @@ def test_regular_session_end_is_not_reopened(client: TestClient, procs: FakeProc
     assert _open_ids(client) == set()
 
 
+def _status(client: TestClient, sid: str) -> tuple[str, str | None]:
+    s = client.get(f"/api/observe/sessions/{sid}").json()
+    return s["status"], s["end_reason"]
+
+
+def _events(session: Session, kind: str) -> list[dict[str, Any]]:
+    return [e.data for e in session.scalars(select(Event).where(Event.type == kind).order_by(Event.id))]
+
+
+def test_activity_after_end_other_reopens_session(
+    client: TestClient, session: Session, procs: FakeProcesses
+) -> None:
+    # Ohne SessionStart: http-Hooks gibt es für SessionStart nicht, das Ereignis kommt in der Praxis nie an.
+    procs.sender = 7
+    _hook(client, "s1", "UserPromptSubmit", prompt="Baue X")
+    _hook(client, "s1", "SessionEnd", reason="other")
+    assert _status(client, "s1") == ("ended", "other")
+
+    procs.sender = 8  # fortgesetzt, ggf. in neuem Prozess
+    _hook(client, "s1", "UserPromptSubmit", prompt="Continue")
+    s = client.get("/api/observe/sessions/s1").json()
+    assert (s["status"], s["end_reason"], s["ended_at"]) == ("active", None, None)
+    assert s["prompt_count"] == 2
+    assert session.get(ObservedSession, "s1").process_id == 8  # type: ignore[union-attr]
+    assert [s["id"] for s in client.get("/api/observe/sessions").json()] == ["s1"]  # kein Duplikat
+    prompts = _events(session, "observed.UserPromptSubmit")
+    assert "reopened_after" not in prompts[0]
+    assert prompts[1]["reopened_after"] == "other"  # nachvollziehbar
+
+
+@pytest.mark.parametrize("event", ["PreToolUse", "SubagentStart", "PermissionRequest"])
+def test_other_activity_events_reopen_too(client: TestClient, procs: FakeProcesses, event: str) -> None:
+    _hook(client, "s1", "UserPromptSubmit")
+    _hook(client, "s1", "SessionEnd", reason="other")
+    _hook(client, "s1", event, tool_name="Bash", tool_use_id="t1", agent_id="sub1", agent_type="Explore")
+    assert _status(client, "s1")[0] in {"active", "waiting_user"}
+
+
+@pytest.mark.parametrize("event", ["Stop", "PostToolUse", "StopFailure", "SubagentStop", "Notification"])
+def test_late_wrap_up_after_end_other_does_not_reopen(
+    client: TestClient, procs: FakeProcesses, event: str
+) -> None:
+    _hook(client, "s1", "UserPromptSubmit")
+    _hook(client, "s1", "SessionEnd", reason="other")
+    _hook(client, "s1", event, tool_use_id="t1", agent_id="sub1")
+    assert _status(client, "s1") == ("ended", "other")
+
+
+@pytest.mark.parametrize("reason", ["clear", "logout", "prompt_input_exit", "resume"])
+def test_final_end_reasons_stay_ended(client: TestClient, procs: FakeProcesses, reason: str) -> None:
+    _hook(client, "s1", "UserPromptSubmit")
+    _hook(client, "s1", "SessionEnd", reason=reason)
+    _hook(client, "s1", "UserPromptSubmit", prompt="verspätet")
+    _hook(client, "s1", "PreToolUse", tool_name="Bash", tool_use_id="t1")
+    assert _status(client, "s1") == ("ended", reason)
+
+
+def test_reopen_keeps_parallel_sessions_separate(client: TestClient, procs: FakeProcesses) -> None:
+    _hook(client, "a", "UserPromptSubmit")
+    _hook(client, "b", "UserPromptSubmit")
+    _hook(client, "a", "SessionEnd", reason="other")
+    _hook(client, "b", "SessionEnd", reason="clear")
+    _hook(client, "a", "UserPromptSubmit")
+    assert _status(client, "a") == ("active", None)
+    assert _status(client, "b") == ("ended", "clear")
+    assert _open_ids(client) == {"a"}
+
+
+def test_session_end_records_reason(client: TestClient, session: Session, procs: FakeProcesses) -> None:
+    _hook(client, "s1", "UserPromptSubmit")
+    _hook(client, "s1", "SessionEnd", reason="other")
+    _hook(client, "s1", "UserPromptSubmit")
+    _hook(client, "s1", "SessionEnd", reason="clear")
+    assert [e["reason"] for e in _events(session, "observed.SessionEnd")] == ["other", "clear"]
+
+
+def test_end_of_unknown_session_creates_no_entry(
+    client: TestClient, session: Session, procs: FakeProcesses
+) -> None:
+    _hook(client, "nie-gesehen", "SessionEnd", reason="other")
+    assert session.get(ObservedSession, "nie-gesehen") is None  # keine Geister-Sitzung in der Liste
+    ends = _events(session, "observed.SessionEnd")
+    assert ends == [
+        {
+            "observed_session_id": "nie-gesehen",
+            "reason": "other",
+            "without_session": True,
+            "account": "privat",
+        }
+    ]
+
+
 def test_repeated_start_keeps_one_entry(client: TestClient, procs: FakeProcesses) -> None:
     _window(client, procs, "s1", 7)
     _window(client, procs, "s1", 8)  # z. B. --resume in neuem Fenster: gleiche Sitzung, neuer Prozess

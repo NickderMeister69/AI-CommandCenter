@@ -32,6 +32,7 @@ from sqlalchemy.orm import Session
 
 from aicc.domain.enums import ActorKind, CaptureLevel, ObservedStatus, ObservedToolStatus
 from aicc.domain.secrets_guard import redact
+from aicc.domain.session_state import STALE_AFTER as STALE_AFTER
 from aicc.models import (
     ObservedAgent,
     ObservedApiRequest,
@@ -48,7 +49,11 @@ from aicc.services.errors import ValidationFailedError
 MAIN_AGENT = "main"
 # Vom Backend erkannte Enden (kein SessionEnd erhalten). Meldet sich die Sitzung doch wieder, lebt sie weiter.
 AUTO_END_REASONS = frozenset({"process_exited", "heartbeat_timeout"})
-STALE_AFTER = timedelta(hours=12)
+# SessionEnd mit unklarem Grund („other“) kommt auch mitten in laufenden Sitzungen (ADR 0024): folgt neue
+# Aktivität derselben session_id, wird die Sitzung fortgesetzt. Andere Gründe (clear, logout) sind endgültig.
+RESUMABLE_END_REASONS = frozenset({"other"})
+# Nur Ereignisse, die neue Arbeit anzeigen – verspätete Abschlussmeldungen (Stop, PostToolUse, …) nicht.
+_ACTIVITY_EVENTS = frozenset({"UserPromptSubmit", "PreToolUse", "SubagentStart", "PermissionRequest"})
 _TEXT_LIMIT = 500
 _SUMMARY_LIMIT = 300
 _ACCOUNT_RE = re.compile(r"^[\w .\-]{1,50}$", re.UNICODE)
@@ -300,11 +305,32 @@ def ingest(
     if not isinstance(event, str) or not payload.get("session_id"):
         raise ValidationFailedError("hook_event_name und session_id sind erforderlich.")
     full = capture is CaptureLevel.FULL
+    reason = str(payload.get("reason") or "other")[:50]
+    if event == "SessionEnd" and db.get(ObservedSession, str(payload["session_id"])) is None:
+        # Ende einer nie gesehenen Sitzung: nur protokollieren, keine sofort beendete Geister-Sitzung anlegen.
+        events.record(
+            db,
+            "observed.SessionEnd",
+            actor_kind=ActorKind.AGENT,
+            data={
+                "observed_session_id": str(payload["session_id"]),
+                "reason": reason,
+                "without_session": True,
+                "account": account,
+            },
+        )
+        db.commit()
+        return event
     obs = _session(db, payload, account, capture)
-    if obs.status is ObservedStatus.ENDED and obs.end_reason in AUTO_END_REASONS and event != "SessionEnd":
-        # Als verloren erkannt, meldet sich aber wieder (z. B. lange Pause ohne bekannten Prozess)
+    reopened_after: str | None = None
+    if obs.status is ObservedStatus.ENDED and (
+        (obs.end_reason in AUTO_END_REASONS and event != "SessionEnd")
+        or (obs.end_reason in RESUMABLE_END_REASONS and _is_activity(event, payload))
+    ):
+        # Als verloren erkannt oder mit unklarem Grund beendet, meldet sich aber wieder: lebt weiter
+        reopened_after = obs.end_reason
         obs.status, obs.ended_at, obs.end_reason = ObservedStatus.IDLE, None, None
-        obs.process_id = None
+        obs.process_id = None  # ggf. neuer Prozess: beim nächsten Hook neu ermitteln
     # Regulär beendet: verspätete Ereignisse werden aufgezeichnet, öffnen die Sitzung aber nicht wieder
     closed = obs.status is ObservedStatus.ENDED and event != "SessionStart"
     if peer is not None and (event == "SessionStart" or obs.process_id is None):
@@ -400,10 +426,12 @@ def ingest(
         obs.status_detail = f"API-Fehler: {str(payload.get('error') or 'unbekannt')[:100]}"
         main.status = ObservedStatus.ERROR
     elif event == "SessionEnd":
-        reason = str(payload.get("reason") or "other")[:50]
         _end(db, obs, reason, f"beendet ({reason})")
+        detail = {"reason": reason}
     if closed:
         obs.status = ObservedStatus.ENDED
+    if reopened_after is not None:
+        detail["reopened_after"] = reopened_after
 
     events.record(
         db,
@@ -419,6 +447,12 @@ def ingest(
     )
     db.commit()
     return event
+
+
+def _is_activity(event: str, payload: dict[str, Any]) -> bool:
+    return event in _ACTIVITY_EVENTS or (
+        event == "Notification" and payload.get("notification_type") == "permission_prompt"
+    )
 
 
 def _end(db: Session, obs: ObservedSession, reason: str, detail: str) -> None:
@@ -540,3 +574,17 @@ def purge_old(db: Session, retention_days: int) -> int:
         db.execute(delete(ObservedSession).where(ObservedSession.id.in_(old)))
     db.commit()
     return len(old)
+
+
+def project_of(cwd: str | None, projects: list[tuple[str, str]]) -> str | None:
+    """Name des Projekts (name, path), in dessen Ordner cwd liegt; der tiefste Treffer gewinnt."""
+    if not cwd:
+        return None
+    here = os.path.normcase(os.path.normpath(cwd))
+    best: tuple[int, str] | None = None
+    for name, path in projects:
+        root = os.path.normcase(os.path.normpath(path))
+        inside = here == root or here.startswith(root.rstrip(os.sep) + os.sep)
+        if inside and (best is None or len(root) > best[0]):
+            best = (len(root), name)
+    return best[1] if best else None

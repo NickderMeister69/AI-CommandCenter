@@ -23,7 +23,8 @@ Die Hooks enthalten keine Prozess-ID.
 - Das Ereignis `observed.SessionLost` aktualisiert die Oberfläche über den WebSocket.
 - Meldet sich eine automatisch beendete Sitzung wieder, wird sie fortgesetzt. Eine regulär beendete Sitzung
   (`SessionEnd`) öffnet nur ein neues `SessionStart` (z. B. `--resume`); verspätete Ereignisse werden aufgezeichnet,
-  ändern den Status aber nicht.
+  ändern den Status aber nicht. *Ergänzt durch ADR 0024:* nach `SessionEnd` mit Grund `other` setzt neue Aktivität
+  die Sitzung fort (`SessionStart` kommt über HTTP-Hooks nicht an).
 - Nichts wird gelöscht: Verlauf, Agenten und Werkzeugaufrufe bleiben; offene Werkzeugaufrufe werden „unbekannt“.
 
 ## Folgen

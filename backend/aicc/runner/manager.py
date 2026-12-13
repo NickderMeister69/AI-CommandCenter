@@ -65,6 +65,7 @@ class RunManager:
         self._cancel: dict[str, threading.Event] = {}
         self._threads: dict[str, threading.Thread] = {}
         self._lock = threading.Lock()
+        self._closing = False  # gesetzt von shutdown(): keine Nachlauf-Aktionen (= keine neuen Läufe) mehr
         self._runs_dir = Path(settings.runs_dir)
         # Nach jedem abgeschlossenen Lauf mit frischer Sitzung aufgerufen (z. B. Benchmark-Warteschlange).
         self.after_run: list[Callable[[Session], object]] = []
@@ -318,13 +319,29 @@ class RunManager:
         session.commit()
         return count
 
-    def shutdown(self, timeout: float = 15.0) -> None:
+    def shutdown(self, timeout: float = 15.0) -> list[str]:
+        """Bricht alle Läufe ab und wartet insgesamt höchstens `timeout` Sekunden (eine gemeinsame Frist).
+
+        Liefert die Namen der Threads, die die Frist überschritten haben. Deren Läufe bleiben gespeichert
+        „laufend“ und werden beim nächsten Start als unterbrochen gekennzeichnet (recover_on_startup) –
+        nie als erfolgreich. Prozesse werden nur über den normalen Abbruchweg beendet, nicht zusätzlich.
+        """
+        deadline = time.monotonic() + timeout
         with self._lock:
+            self._closing = True
             for event in self._cancel.values():
                 event.set()
             threads = list(self._threads.values())
         for t in threads:
-            t.join(timeout=timeout)
+            t.join(timeout=max(0.0, deadline - time.monotonic()))
+        late = [t.name for t in threads if t.is_alive()]
+        if late:
+            log.warning(
+                "Runner-Threads nach Ablauf der Frist noch aktiv – ihre Läufe werden beim nächsten Start "
+                "als unterbrochen gekennzeichnet",
+                extra={"threads": late, "timeout_s": timeout},
+            )
+        return late
 
     def active_count(self) -> int:
         """Anzahl laufender Läufe und Prüfungen."""
@@ -601,6 +618,8 @@ class RunManager:
                     "Abschluss des Laufs fehlgeschlagen", extra={"run_id": run_id, "attempt": attempt}
                 )
                 time.sleep(0.2)
+        if self._closing:
+            return  # Beim Herunterfahren keine Folgeläufe starten; Benchmark setzt beim nächsten Start fort.
         for callback in self.after_run:
             try:
                 with self._session() as session:

@@ -8,6 +8,8 @@ import type {
   ObservedStatus,
   RiskLevel,
   RunStatus,
+  SessionPhase,
+  SessionState,
   TaskCategory,
   TaskPriority,
   TaskStatus,
@@ -186,6 +188,21 @@ export const observedLabel: Record<ObservedStatus, string> = {
   ended: "beendet",
   error: "Fehler",
 };
+
+export const sessionPhaseLabel: Record<SessionPhase, string> = {
+  exists: "Existiert",
+  active: "Aktiv",
+  request: "Anfrage läuft",
+  inference: "Inferenz läuft",
+  ended: "Beendet",
+  stale: "Veraltet",
+};
+
+/** Abgeleiteter Zustand als Text; geschätzte Zustände sind als solche markiert (ADR 0025). */
+export function sessionStateText(state: SessionState | null | undefined): string {
+  if (!state) return "nicht verfügbar";
+  return state.basis === "estimated" ? `${sessionPhaseLabel[state.phase]} (geschätzt)` : sessionPhaseLabel[state.phase];
+}
 
 const intFmt = new Intl.NumberFormat("de-DE");
 const compactFmt = new Intl.NumberFormat("de-DE", { notation: "compact", maximumFractionDigits: 1 });

@@ -20,6 +20,7 @@ from aicc import __version__
 from aicc.adapters import registry
 from aicc.adapters.base import AdapterConfigError
 from aicc.db import current_revision
+from aicc.domain import session_state
 from aicc.domain.enums import ActorKind, ObservedStatus, TaskCategory, TaskStatus
 from aicc.models import (
     ClaudeProfile,
@@ -27,6 +28,7 @@ from aicc.models import (
     ObservedDelegation,
     ObservedSession,
     ObservedToolCall,
+    Project,
     Run,
     Task,
     utcnow,
@@ -73,6 +75,7 @@ from aicc.schemas import (
     RouteRequest,
     RunLog,
     RunRead,
+    SessionStateRead,
     TaskCreate,
     TaskDetail,
     TaskRead,
@@ -525,9 +528,17 @@ def observe_claude_code(
     return Response(status_code=204)
 
 
-def _observed_read(session: Session, obs: ObservedSession) -> ObservedSessionRead:
-    agents_rows = session.scalars(
-        select(ObservedAgent).where(ObservedAgent.session_id == obs.id).order_by(ObservedAgent.started_at)
+def _project_paths(session: Session) -> list[tuple[str, str]]:
+    return [(p.name, p.path) for p in session.scalars(select(Project))]
+
+
+def _observed_read(
+    session: Session, obs: ObservedSession, project_paths: list[tuple[str, str]]
+) -> ObservedSessionRead:
+    agents_rows = list(
+        session.scalars(
+            select(ObservedAgent).where(ObservedAgent.session_id == obs.id).order_by(ObservedAgent.started_at)
+        )
     )
     delegations = session.scalars(
         select(ObservedDelegation)
@@ -538,8 +549,17 @@ def _observed_read(session: Session, obs: ObservedSession) -> ObservedSessionRea
         update={
             "agents": [ObservedAgentRead.model_validate(a) for a in agents_rows],
             "delegations": [ObservedDelegationRead.model_validate(d) for d in delegations],
+            "state": SessionStateRead.model_validate(asdict(_derived_state(obs, agents_rows))),
+            "project": observe.project_of(obs.cwd, project_paths),
         }
     )
+
+
+def _derived_state(obs: ObservedSession, agents_rows: list[ObservedAgent]) -> session_state.SessionState:
+    open_tool = next(
+        (a.current_tool for a in agents_rows if a.current_tool and a.status is not ObservedStatus.ENDED), None
+    )
+    return session_state.derive(obs.status, obs.last_event_at, obs.end_reason, open_tool, utcnow())
 
 
 @router.get("/network/stats")
@@ -562,7 +582,8 @@ def list_observed_sessions(
             ObservedSession.status != ObservedStatus.ENDED,
             ObservedSession.last_event_at >= utcnow() - observe.STALE_AFTER,
         )
-    return [_observed_read(session, o) for o in session.scalars(stmt)]
+    paths = _project_paths(session)
+    return [_observed_read(session, o, paths) for o in session.scalars(stmt)]
 
 
 @router.get("/observe/sessions/{session_id}", response_model=ObservedSessionDetail)
@@ -580,7 +601,7 @@ def get_observed_session(
             .limit(limit)
         )
     )
-    base = _observed_read(session, obs)
+    base = _observed_read(session, obs, _project_paths(session))
     return ObservedSessionDetail.model_validate(
         {
             **base.model_dump(),
@@ -761,12 +782,20 @@ def teardown_claude_profile(request: Request, session: SessionDep, profile_id: i
 WS_BACKLOG = 1000
 
 
+async def _until_disconnect(websocket: WebSocket) -> None:
+    """Liest den Socket bis zur Trennung. Ohne Lesen blieben Client-Trennung und Server-Shutdown unbemerkt."""
+    while (await websocket.receive())["type"] != "websocket.disconnect":
+        pass  # Der Client sendet nichts Fachliches; eingehende Nachrichten werden verworfen.
+
+
 @ws_router.websocket("/ws/events")
 async def events_stream(websocket: WebSocket, after_id: int | None = None) -> None:
     """Live-Ereignisstrom. Mit `after_id` werden verpasste Ereignisse zuerst nachgeliefert."""
     hub: EventHub = websocket.app.state.hub
     await websocket.accept()
     queue = hub.subscribe()  # vor dem Nachladen abonnieren, damit nichts verloren geht
+    disconnected = asyncio.create_task(_until_disconnect(websocket))
+    next_event: asyncio.Task[dict[str, Any]] | None = None
     try:
         last_sent = after_id or 0
         if after_id is not None:
@@ -781,18 +810,27 @@ async def events_stream(websocket: WebSocket, after_id: int | None = None) -> No
                 last_sent = max(last_sent, int(payload["id"]))
         await websocket.send_json({"type": "stream.ready", "data": {"last_id": last_sent}})
         while True:
-            payload = await queue.get()
+            next_event = asyncio.create_task(queue.get())
+            await asyncio.wait({next_event, disconnected}, return_when=asyncio.FIRST_COMPLETED)
+            if disconnected.done():
+                break  # Client getrennt oder Server fährt herunter – reguläres Ende, kein Fehler
+            payload = next_event.result()
             event_id = payload.get("id")
             if isinstance(event_id, int) and event_id <= last_sent:
                 continue  # bereits mit dem Backlog gesendet
             await websocket.send_json(payload)
             if isinstance(event_id, int):
                 last_sent = event_id
-    except (WebSocketDisconnect, asyncio.CancelledError):
-        pass
+    except WebSocketDisconnect:
+        pass  # Trennung während des Sendens: ebenfalls reguläres Ende
     finally:
         hub.unsubscribe(queue)
-        with contextlib.suppress(RuntimeError):
+        pending = [t for t in (next_event, disconnected) if t is not None]
+        for task in pending:
+            task.cancel()
+        # Abschluss abwarten (auch bei eigenem Abbruch), damit keine verwaisten Tasks bleiben
+        await asyncio.gather(*pending, return_exceptions=True)
+        with contextlib.suppress(RuntimeError, WebSocketDisconnect):
             await websocket.close()
 
 
