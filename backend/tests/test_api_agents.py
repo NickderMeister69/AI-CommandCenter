@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from fastapi.testclient import TestClient
 
-from tests.conftest import make_agent, make_task
+from tests.conftest import grant, make_agent, make_task
 
 
 def test_register_agent_is_offline_with_honest_reason(client: TestClient) -> None:
@@ -102,7 +102,7 @@ def test_adapter_catalog_marks_cli_claude_code_and_ollama_implemented(client: Te
 def test_health(client: TestClient) -> None:
     h = client.get("/api/health").json()
     assert h["status"] == "ok"
-    assert h["schema_revision"] == "0013"
+    assert h["schema_revision"] == "0014"
 
 
 def test_delete_agent_without_history(client: TestClient) -> None:
@@ -119,6 +119,7 @@ def test_delete_agent_without_history(client: TestClient) -> None:
 def test_agent_with_history_cannot_be_deleted(client: TestClient) -> None:
     a = make_agent(client)
     task = make_task(client)
+    grant(client, a, task["category"])
     r = client.post(f"/api/tasks/{task['id']}/assignments", json={"agent_id": a["id"], "reason": "Test"})
     assert r.status_code == 201, r.text
     r = client.delete(f"/api/agents/{a['id']}")

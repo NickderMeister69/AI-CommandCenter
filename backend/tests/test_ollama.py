@@ -20,6 +20,7 @@ from fastapi.testclient import TestClient
 
 from aicc.adapters.base import AdapterConfigError, RunRequest
 from aicc.adapters.ollama import OllamaAdapter
+from tests.conftest import grant
 
 
 class FakeOllama:
@@ -151,6 +152,7 @@ def _task(client: TestClient, agent: dict, title: str = "Logs zusammenfassen") -
     t = client.post(
         "/api/tasks", json={"title": title, "description": "Bitte kurz", "category": "research"}
     ).json()
+    grant(client, agent, "research")
     r = client.post(
         f"/api/tasks/{t['id']}/assignments", json={"agent_id": agent["id"], "reason": "lokal reicht"}
     )

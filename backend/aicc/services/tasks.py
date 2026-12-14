@@ -35,7 +35,7 @@ from aicc.schemas import (
     TaskTransition,
     TaskUpdate,
 )
-from aicc.services import attempts, events, projects
+from aicc.services import attempts, events, projects, release
 from aicc.services.errors import ConflictError, NotFoundError, ValidationFailedError
 
 S = TaskStatus
@@ -114,6 +114,9 @@ def create(
     _guard_secrets(title=payload.title, description=payload.description)
     if payload.parent_id is not None:
         get(session, payload.parent_id)
+        release.ensure_not_weaker_than_parent(
+            session, payload.parent_id, payload.risk_level, payload.complexity
+        )
     if payload.project_id is not None:
         project = session.get(Project, payload.project_id)
         if project is None:
@@ -129,6 +132,7 @@ def create(
         description=payload.description,
         category=payload.category,
         risk_level=payload.risk_level,
+        complexity=payload.complexity,
         priority=payload.priority,
         parent_id=payload.parent_id,
         project_id=payload.project_id,
@@ -148,6 +152,7 @@ def create(
             "title": task.title,
             "category": task.category.value,
             "risk_level": task.risk_level.value,
+            "complexity": task.complexity.value if task.complexity else None,
             "priority": task.priority.value,
             "depends_on": dep_ids,
             "project_id": task.project_id,
@@ -171,6 +176,14 @@ def update(session: Session, task_id: str, payload: TaskUpdate) -> Task:
         projects.ensure_active(project)  # in ein archiviertes Projekt nichts Neues verschieben
     if "project_id" in changes and task.status in {S.IN_PROGRESS, S.IN_REVIEW, S.BLOCKED}:
         raise ConflictError("Das Projekt kann während der Bearbeitung nicht gewechselt werden.")
+    if changes.get("risk_level") is not None or "complexity" in changes:
+        # Werte nach der Änderung; complexity=None setzt auf „nicht eingestuft“ zurück (= complex).
+        release.ensure_not_weaker_than_parent(
+            session,
+            task.parent_id,
+            changes.get("risk_level") or task.risk_level,
+            changes.get("complexity", task.complexity),
+        )
     for key, value in changes.items():
         setattr(task, key, value)
     events.record(
@@ -206,7 +219,7 @@ def apply_status(
 
 def evaluate(session: Session, task: Task) -> GateResult:
     return evaluate_gate(
-        risk=task.risk_level,
+        risk=release.effective_risk(session, task),  # ganze Oberaufgaben-Kette (ADR 0031, Nachtrag)
         result_text=task.result,
         checks=[CheckSnapshot(c.name, c.required, c.status) for c in task.checks],
         open_dependencies=_open_dependency_count(session, task.id),
@@ -283,8 +296,15 @@ def _ensure_failed_may_be_cancelled(session: Session, task: Task, reason: str | 
 
 
 def assign(
-    session: Session, task_id: str, payload: AssignmentCreate, *, actor: ActorKind = ActorKind.USER
+    session: Session,
+    task_id: str,
+    payload: AssignmentCreate,
+    *,
+    actor: ActorKind = ActorKind.USER,
+    benchmark: bool = False,
 ) -> Task:
+    """`benchmark` (intern, nur der Benchmark-Dienst): Benchmark-Aufgaben prüfen gerade gesperrte Agenten
+    (ADR 0017) und sind von der Stufenprüfung ausgenommen. Über die API nicht erreichbar."""
     task = get(session, task_id)
     _guard_secrets(reason=payload.reason)
     agent = session.get(Agent, payload.agent_id)
@@ -306,6 +326,9 @@ def assign(
         )
 
     if payload.role is AssignmentRole.RESPONSIBLE:
+        # Nur der verantwortliche Agent führt Läufe aus; Risiko inklusive Oberaufgaben-Kette.
+        if not (benchmark and attempts.is_benchmark_task(session, task.id)):
+            release.ensure_task_release(session, agent, task)
         if task.status not in _REASSIGNABLE:
             raise ConflictError(
                 "Der verantwortliche Agent kann nur in den Status neu, geplant, wartend oder zugewiesen "

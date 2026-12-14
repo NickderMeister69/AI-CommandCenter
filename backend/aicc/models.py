@@ -55,6 +55,7 @@ from aicc.domain.enums import (
     RiskLevel,
     RunStatus,
     TaskCategory,
+    TaskComplexity,
     TaskPriority,
     TaskStatus,
     WorktreeStatus,
@@ -200,6 +201,8 @@ class Task(Base):
     description: Mapped[str] = mapped_column(Text, default="")
     category: Mapped[TaskCategory] = mapped_column(_enum(TaskCategory, "task_category"))
     risk_level: Mapped[RiskLevel] = mapped_column(_enum(RiskLevel, "risk_level"), default=RiskLevel.MEDIUM)
+    # None = nicht eingestuft (Altbestand vor Migration 0014); gilt bei Freigaben als COMPLEX (ADR 0031).
+    complexity: Mapped[TaskComplexity | None] = mapped_column(_enum(TaskComplexity, "task_complexity"))
     priority: Mapped[TaskPriority] = mapped_column(
         _enum(TaskPriority, "task_priority"), default=TaskPriority.NORMAL
     )

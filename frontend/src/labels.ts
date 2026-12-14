@@ -8,6 +8,7 @@ import type {
   ObservedStatus,
   ProjectStatus,
   RiskLevel,
+  TaskComplexity,
   RunStatus,
   SessionPhase,
   SessionState,
@@ -72,6 +73,12 @@ export const riskLabel: Record<RiskLevel, string> = {
   medium: "mittel",
   high: "hoch",
   critical: "kritisch",
+};
+
+export const complexityLabel: Record<TaskComplexity, string> = {
+  simple: "einfach",
+  normal: "normal",
+  complex: "komplex",
 };
 
 export const priorityLabel: Record<TaskPriority, string> = {

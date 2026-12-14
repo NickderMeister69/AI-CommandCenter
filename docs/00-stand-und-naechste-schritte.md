@@ -144,7 +144,9 @@ des Microsoft-Store-Pythons und läuft nach einem Fehler mit den übrigen Schrit
    AICC-Arbeiter unverändert nach ADR 0017). Etappe 2 erledigt: `route_task` liefert `model_hint` (local/sonnet/opus) und
    `escalation_reasons`. Etappe 3 erledigt: Empfehlungen werden in `routing_decisions` gespeichert (Migration 0013)
    und per Hook der Sitzung zugeordnet. Die Live-Datenbank ist noch nicht migriert: Das Backend migriert beim Start
-   automatisch, daher erst nach Freigabe neu starten. Etappen 4–8 offen.
+   automatisch, daher erst nach Freigabe neu starten. Etappe 4c/4d (ADR 0031): Freigabestufe je Komplexität;
+   `tasks.complexity` mit Migration 0014 (Datei liegt vor, nur auf Testdatenbanken geprüft, live erst nach
+   Freigabe; bestehende Aufgaben bleiben `NULL` und gelten als „complex“). Etappen 4 (Rest) bis 8 offen.
 
 ## 5. Bekannte Einschränkungen
 

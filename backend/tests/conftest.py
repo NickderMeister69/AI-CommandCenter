@@ -103,6 +103,13 @@ def make_task(client: TestClient, **overrides: object) -> dict:
     return r.json()
 
 
+def grant(client: TestClient, agent: dict, category: str = "log_analysis", level: str = "review") -> None:
+    """Explizite Freigabe: ohne gespeicherte Komplexität verlangen Zuweisung und Lauf „review“ (ADR 0031)."""
+    url = f"/api/agents/{agent['id']}/levels/{category}"
+    r = client.put(url, json={"level": level, "reason": "Testfreigabe"})
+    assert r.status_code == 200, r.text
+
+
 def transition(client: TestClient, task: dict, to: str, reason: str | None = None) -> dict:
     r = client.post(
         f"/api/tasks/{task['id']}/transition",

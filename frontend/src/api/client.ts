@@ -26,6 +26,7 @@ import type {
   QualityCheck,
   RecipientKind,
   RiskLevel,
+  TaskComplexity,
   Run,
   RunLog,
   Task,
@@ -115,6 +116,7 @@ export interface TaskCreate {
   description?: string;
   category: TaskCategory;
   risk_level?: RiskLevel;
+  complexity?: TaskComplexity | null;
   priority?: TaskPriority;
   project_id?: string | null;
   depends_on?: string[];

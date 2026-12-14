@@ -1,9 +1,9 @@
 import { useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api } from "../api/client";
-import type { RiskLevel, TaskCategory, TaskPriority, TaskStatus } from "../api/types";
+import type { RiskLevel, TaskCategory, TaskComplexity, TaskPriority, TaskStatus } from "../api/types";
 import { buttonCls, Card, Empty, ErrorBox, Field, inputCls, TaskStatusBadge, PageHeader } from "../components/ui";
-import { categoryLabel, formatTime, priorityLabel, riskLabel, taskStatusLabel } from "../labels";
+import { categoryLabel, complexityLabel, formatTime, priorityLabel, riskLabel, taskStatusLabel } from "../labels";
 import { useLiveQuery } from "../live";
 
 function CreateTask() {
@@ -12,6 +12,7 @@ function CreateTask() {
   const [description, setDescription] = useState("");
   const [category, setCategory] = useState<TaskCategory>("other");
   const [risk, setRisk] = useState<RiskLevel>("medium");
+  const [complexity, setComplexity] = useState<TaskComplexity | "">("");
   const [priority, setPriority] = useState<TaskPriority>("normal");
   const [projectId, setProjectId] = useState("");
   const projects = useLiveQuery(api.projects);
@@ -28,6 +29,7 @@ function CreateTask() {
         description,
         category,
         risk_level: risk,
+        complexity: complexity || null,
         priority,
         project_id: projectId || null,
       });
@@ -46,7 +48,7 @@ function CreateTask() {
       <Field label="Beschreibung">
         <textarea className={inputCls} rows={4} value={description} onChange={(e) => setDescription(e.target.value)} />
       </Field>
-      <div className="grid gap-3 md:grid-cols-4">
+      <div className="grid gap-3 md:grid-cols-5">
         <Field label="Projekt (Arbeitsordner)">
           <select className={inputCls} value={projectId} onChange={(e) => setProjectId(e.target.value)}>
             <option value="">– kein Projekt –</option>
@@ -69,6 +71,20 @@ function CreateTask() {
         <Field label="Risiko (bestimmt die Prüfintensität)">
           <select className={inputCls} value={risk} onChange={(e) => setRisk(e.target.value as RiskLevel)}>
             {Object.entries(riskLabel).map(([v, l]) => (
+              <option key={v} value={v}>
+                {l}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field label="Komplexität (bestimmt die nötige Agentenstufe)">
+          <select
+            className={inputCls}
+            value={complexity}
+            onChange={(e) => setComplexity(e.target.value as TaskComplexity | "")}
+          >
+            <option value="">nicht eingestuft (gilt als komplex)</option>
+            {Object.entries(complexityLabel).map(([v, l]) => (
               <option key={v} value={v}>
                 {l}
               </option>

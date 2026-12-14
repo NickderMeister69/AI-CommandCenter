@@ -2,13 +2,14 @@
 
 Die Empfehlung beruht nur auf gemessenen Daten (Freigabestufe, Benchmark-Intervall, Korrekturquote,
 Auslastung) und ist begründet. Sie entscheidet nichts selbst: Der Orchestrator (laufende Claude-Code-Sitzung)
-folgt ihr oder weicht begründet ab. Gesperrte Kategorien bleiben unabhängig davon gesperrt (ensure_delegable).
+folgt ihr oder weicht begründet ab. Durchgesetzt wird die Mindeststufe unabhängig davon serverseitig
+(release.ensure_release bei Delegation, Zuweisung und Laufstart).
 """
 
 from __future__ import annotations
 
 import statistics
-from typing import Any, Literal
+from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -17,8 +18,9 @@ from aicc.adapters import registry
 from aicc.domain.enums import ACTIVE_RUN_STATES, AgentStatus, ReleaseLevel, RiskLevel, TaskCategory
 from aicc.models import Agent, RoutingDecision, Run, Task, UsageRecord
 from aicc.services import benchmark
-
-Complexity = Literal["simple", "normal", "complex"]
+from aicc.services.release import ORDER as _ORDER
+from aicc.services.release import Complexity as Complexity
+from aicc.services.release import required_level as required_level
 
 # Schwellen der Korrekturquote stehen in benchmark (gelten für Stufe und Empfehlung gleich).
 MAX_CORRECTION_RATE = benchmark.MAX_CORRECTION_RATE
@@ -26,15 +28,7 @@ MIN_CORRECTION_SAMPLE = benchmark.MIN_CORRECTION_SAMPLE
 # Kosten/Laufzeit entscheiden nur zwischen gleich geeigneten Agenten (Quality first, ADR 0021):
 # gleiche Stufe und untere Wilson-Grenze höchstens so weit unter der des besten.
 QUALITY_TOLERANCE = 0.05
-_ORDER = [ReleaseLevel.LOCKED, ReleaseLevel.ASSISTED, ReleaseLevel.REVIEW, ReleaseLevel.AUTONOMOUS]
 _UNAVAILABLE = {AgentStatus.PAUSED, AgentStatus.STOPPED}
-
-
-def required_level(risk: RiskLevel, complexity: Complexity) -> ReleaseLevel:
-    """Hohes Risiko oder komplexe Aufgaben nur an Agenten, die im Benchmark nachweislich bestehen."""
-    if risk is RiskLevel.HIGH or complexity == "complex":
-        return ReleaseLevel.REVIEW
-    return ReleaseLevel.ASSISTED
 
 
 def escalation_reasons(category: TaskCategory, risk: RiskLevel, complexity: Complexity) -> list[str]:

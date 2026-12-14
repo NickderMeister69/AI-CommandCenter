@@ -17,11 +17,19 @@ from sqlalchemy.orm import Session
 
 from aicc.adapters.base import DirectOutcome
 from aicc.adapters.ollama import OllamaAdapter
-from aicc.domain.enums import ActorKind, BenchmarkStatus, FailureKind, RunStatus, TaskCategory, TaskStatus
+from aicc.domain.enums import (
+    ActorKind,
+    BenchmarkStatus,
+    FailureKind,
+    ReleaseLevel,
+    RunStatus,
+    TaskCategory,
+    TaskStatus,
+)
 from aicc.models import BenchmarkRun, Event, Run, Task
 from aicc.runner.manager import RunManager, classify
 from aicc.runner.process import ProcessOutcome
-from aicc.services import attempts, benchmark, events, orchestrator, tasks
+from aicc.services import attempts, benchmark, events, orchestrator, release, tasks
 from tests.test_ollama import FakeOllama, _agent, _task
 from tests.test_ollama import fake as fake  # Fixture
 
@@ -245,6 +253,47 @@ def test_failed_retry_start_keeps_task_blocked(
     skipped = _events(session, task["id"], "run.retry_skipped")
     assert len(skipped) == 1
     assert "Agent pausiert (Test)" in skipped[0].data["details"]
+
+
+def test_retry_keeps_null_complexity_rule(
+    client: TestClient, fake: FakeOllama, session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Wiederholung prüft wie jeder Start: ohne gespeicherte Komplexität ist „review“ nötig (ADR 0031)."""
+
+    def timeout_and_demote() -> DirectOutcome:
+        # Stufe sinkt während des Laufs (z. B. Abstufung über die Korrekturquote, ADR 0020).
+        monkeypatch.setattr(release, "level_of", lambda *_: ReleaseLevel.ASSISTED)
+        return TIMEOUT
+
+    calls = _script(monkeypatch, [timeout_and_demote, OK])
+    task = _task(client, _agent(client, fake))
+    _start(client, task["id"])
+    _settle(client)
+    assert len(calls) == 1
+    assert len(_runs(session, task["id"])) == 1
+    assert _status(session, task["id"]) is TaskStatus.BLOCKED
+    skipped = _events(session, task["id"], "run.retry_skipped")
+    assert len(skipped) == 1
+    assert "Komplexität complex" in str(skipped[0].data), skipped[0].data
+
+
+def test_retry_keeps_stored_complexity(
+    client: TestClient, fake: FakeOllama, session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Gespeicherte Komplexität bleibt über die Wiederholung erhalten; „simple“ reicht mit „assisted“."""
+    calls = _script(monkeypatch, [TIMEOUT, OK])
+    agent = _agent(client, fake)
+    t = client.post(
+        "/api/tasks", json={"title": "t", "description": "d", "category": "research", "complexity": "simple"}
+    ).json()
+    r = client.post(f"/api/tasks/{t['id']}/assignments", json={"agent_id": agent["id"], "reason": "test"})
+    assert r.status_code == 201, r.text  # Startwert assisted genügt für simple
+    _start(client, t["id"])
+    _settle(client)
+    assert len(calls) == 2
+    assert len(_runs(session, t["id"])) == 2
+    task = session.get(Task, t["id"])
+    assert task is not None and task.complexity == "simple"
 
 
 def test_no_retry_while_shutting_down(

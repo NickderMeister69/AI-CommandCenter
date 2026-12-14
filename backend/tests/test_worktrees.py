@@ -12,6 +12,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
+from tests.conftest import grant
 from tests.test_runner import _project, _wait_run
 
 GIT = shutil.which("git")
@@ -66,6 +67,8 @@ def _task(client: TestClient, project: dict, agent: dict, title: str = "Datei er
         "/api/tasks",
         json={"title": title, "category": "programming", "risk_level": "low", "project_id": project["id"]},
     ).json()
+    # programming ist standardmäßig gesperrt; ohne gespeicherte Komplexität ist „review“ nötig (ADR 0031)
+    grant(client, agent, "programming")
     r = client.post(f"/api/tasks/{t['id']}/assignments", json={"agent_id": agent["id"], "reason": "Test"})
     assert r.status_code == 201, r.text
     return r.json()

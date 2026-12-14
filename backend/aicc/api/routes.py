@@ -917,6 +917,7 @@ def orchestrator_delegate(body: DelegateRequest, request: Request, session: Sess
         description=body.description,
         category=body.category,
         risk_level=body.risk_level,
+        complexity=body.complexity,
         reason=body.reason,
         project_ref=body.project,
         start=body.start,
@@ -935,6 +936,7 @@ def orchestrator_team_task(body: TeamTaskCreate, session: SessionDep) -> dict[st
         description=body.description,
         category=body.category,
         risk_level=body.risk_level,
+        complexity=body.complexity,
     )
     return orchestrator.summary(session, task)
 

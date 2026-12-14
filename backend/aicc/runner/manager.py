@@ -48,8 +48,8 @@ from aicc.domain.enums import (
 )
 from aicc.models import Agent, Message, Project, QualityCheck, Run, Task, TaskWorktree, utcnow
 from aicc.runner.process import ProcessOutcome, ProcessSpec, run_process
-from aicc.services import agents, attempts, events, messages, tasks, team, usage, worktrees
-from aicc.services.errors import ConflictError, NotFoundError
+from aicc.services import agents, attempts, events, messages, release, tasks, team, usage, worktrees
+from aicc.services.errors import ConflictError, NotFoundError, ServiceError
 
 log = logging.getLogger(__name__)
 
@@ -103,6 +103,13 @@ class RunManager:
             raise ConflictError("Die Aufgabe hat keinen verantwortlichen Agenten.")
         agent = _require(session.get(Agent, task.responsible_agent_id), "Agent")
         problems = self._agent_problems(agent)
+        # Freigabestufe bei jedem Start erneut prüfen: Risiko oder Kategorie können seit der Zuweisung
+        # geändert worden sein (ADR 0031). Nur echte Benchmark-Läufe sind ausgenommen (ADR 0017).
+        if not (benchmark and attempts.is_benchmark_task(session, task.id)):
+            try:
+                release.ensure_task_release(session, agent, task)
+            except ServiceError as exc:
+                problems.append(exc.message)
         impl = registry.implementation(agent.adapter_type)
         needs_folder = impl is None or impl.capabilities.supports_working_directory
         if task.project_id is None and needs_folder:

@@ -15,6 +15,7 @@ from fastapi.testclient import TestClient
 
 from aicc.domain.enums import MessageType
 from aicc.services import team
+from tests.conftest import grant
 from tests.test_ollama import FakeOllama, _agent
 
 
@@ -34,16 +35,27 @@ def _prompt(body: dict[str, Any]) -> str:
 
 
 def _team(client: TestClient, fake: FakeOllama) -> tuple[str, str, str]:
-    _agent(client, fake, name="Log-Agent", model="qwen2.5:7b")
-    _agent(client, fake, name="Konfig-Agent", model="llama3.2:latest")
-    r = client.post("/api/orchestrator/team-tasks", json={"title": "Langsamer Shop"}, headers=_orch(client))
+    grant(client, _agent(client, fake, name="Log-Agent", model="qwen2.5:7b"), "research")
+    grant(client, _agent(client, fake, name="Konfig-Agent", model="llama3.2:latest"), "research")
+    r = client.post(
+        "/api/orchestrator/team-tasks",
+        json={"title": "Langsamer Shop", "complexity": "normal"},
+        headers=_orch(client),
+    )
     assert r.status_code == 201, r.text
     parent = r.json()["task_id"]
     ids = []
     for agent, title in [("Log-Agent", "Logs prüfen"), ("Konfig-Agent", "Konfiguration prüfen")]:
         r = client.post(
             "/api/orchestrator/tasks",
-            json={"agent": agent, "title": title, "description": "Bitte prüfen.", "parent": parent},
+            json={
+                "agent": agent,
+                "title": title,
+                "description": "Bitte prüfen.",
+                "parent": parent,
+                "risk_level": "low",  # Pflichtangaben seit ADR 0031
+                "complexity": "normal",
+            },
             headers=_orch(client),
         )
         assert r.status_code == 201, r.text

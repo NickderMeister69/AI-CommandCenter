@@ -64,6 +64,11 @@ from aicc.services import events, tasks
 from aicc.services.benchmark_code import THINK as _THINK
 from aicc.services.benchmark_code import grade_code
 from aicc.services.errors import ConflictError, NotFoundError, ValidationFailedError
+from aicc.services.release import DEFAULT_ASSISTED as DEFAULT_ASSISTED
+from aicc.services.release import ORDER as _ORDER
+from aicc.services.release import default_level as default_level
+from aicc.services.release import level_of as level_of
+from aicc.services.release import level_row as level_row
 
 PROMOTE_LOWER = 0.8
 LOCK_UPPER = 0.5
@@ -73,8 +78,6 @@ MAX_CORRECTION_RATE = 0.3  # mehr Nacharbeit als das → eine Stufe tiefer …
 MIN_CORRECTION_SAMPLE = 5  # … aber erst ab so vielen abgeschlossenen echten Aufgaben
 MAX_REPEAT = 20
 CHECK_NAME = "Benchmark-Schlüssel"
-DEFAULT_ASSISTED = frozenset({TaskCategory.RESEARCH, TaskCategory.LOG_ANALYSIS, TaskCategory.DOCUMENTATION})
-_ORDER = [ReleaseLevel.LOCKED, ReleaseLevel.ASSISTED, ReleaseLevel.REVIEW, ReleaseLevel.AUTONOMOUS]
 # Lauf-Ende (Runner-Thread) und Seitenaufruf dürfen nicht gleichzeitig auswerten oder starten.
 _ADVANCE_LOCK = threading.Lock()
 
@@ -221,28 +224,6 @@ def wilson(k: int, n: int, z: float = 1.96) -> tuple[float, float]:
     return max(0.0, centre - half), min(1.0, centre + half)
 
 
-def default_level(category: TaskCategory) -> ReleaseLevel:
-    return ReleaseLevel.ASSISTED if category in DEFAULT_ASSISTED else ReleaseLevel.LOCKED
-
-
-def level_row(session: Session, agent_id: str, category: TaskCategory) -> AgentCategoryLevel | None:
-    return session.get(AgentCategoryLevel, (agent_id, category))
-
-
-def level_of(session: Session, agent_id: str, category: TaskCategory) -> ReleaseLevel:
-    row = level_row(session, agent_id, category)
-    return row.level if row else default_level(category)
-
-
-def ensure_delegable(session: Session, agent: Agent, category: TaskCategory) -> None:
-    """Policy: Gesperrte Kategorien werden nie delegiert – auch nicht, wenn es billiger wäre."""
-    if level_of(session, agent.id, category) is ReleaseLevel.LOCKED:
-        raise ConflictError(
-            f"Agent „{agent.name}“ ist für die Kategorie „{category.value}“ gesperrt. "
-            "Freigabe erst nach bestandenem Benchmark oder durch den Benutzer (Seite Benchmark)."
-        )
-
-
 # --- Starten und Auswerten -------------------------------------------------------------------------------
 
 
@@ -291,9 +272,6 @@ def start(
                 ),
                 allow_archived_project=True,  # Benchmark-Projekte sind archiviert (ADR 0029)
             )
-            tasks.assign(
-                session, task.id, AssignmentCreate(agent_id=agent.id, reason=f"Benchmark {bench.id}")
-            )
             row = BenchmarkRun(
                 benchmark_id=bench.id,
                 category=bench.category,
@@ -310,7 +288,13 @@ def start(
                 },
             )
             session.add(row)
-            session.commit()
+            session.flush()  # erst die Zeile, dann die Zuweisung: sie erkennt so die Benchmark-Aufgabe
+            tasks.assign(
+                session,
+                task.id,
+                AssignmentCreate(agent_id=agent.id, reason=f"Benchmark {bench.id}"),
+                benchmark=True,
+            )
             created.append(row)
     events.record(
         session,

@@ -1,6 +1,6 @@
 # 03 – Architektur
 
-Status: Entwurf v1.4 (08.12.2026: Frontend, Ausführungsschicht, API-Schutz, Claude-Code-Beobachtung, Konten und Verbrauch) · Grundlage für Phase 1–4 · Entscheidungen begründet in `docs/adr/`
+Status: Entwurf v1.5 (14.12.2026: Werkzeuge, Module und Datenbankstand aktualisiert, Rollenmodell nach ADR 0031) · Grundlage für Phase 1–4 · Entscheidungen begründet in `docs/adr/`
 
 ## 1. Systemübersicht
 
@@ -12,11 +12,11 @@ Status: Entwurf v1.4 (08.12.2026: Frontend, Ausführungsschicht, API-Schutz, Cla
 ┌──────────────┴──────────────────── Backend (FastAPI) ──────┴─────────────────────────────┐
 │  API-Schicht  →  Service-Schicht  →  Domäne (Zustandsautomat, Qualitätsgate, Secret-Guard)│
 │                         │                                                                 │
-│   Orchestrator (Phase 4) ─ Policy: selbst / delegieren / zerlegen / parallel / rückfragen │
+│   Orchestrator-Policy ─ route_task: selbst / delegieren / zerlegen / rückfragen (ADR 0018)│
 │                         │                                                                 │
-│   Runner (Phase 2) ─ Prozess-/HTTP-Ausführung, Timeouts, Abbruch, Worktrees, Ressourcen   │
+│   Runner ─ Prozess-/HTTP-Ausführung, Timeouts, Abbruch, Worktrees, Ressourcen             │
 │                         │                                                                 │
-│   Adapter: claude_code │ codex │ opencode │ kiro_cli │ ollama │ agentbus │ …             │
+│   Adapter: cli │ claude_code │ ollama  (weitere über den allgemeinen CLI-Adapter)        │
 │                         │                                                                 │
 │   Persistenz: SQLAlchemy → SQLite (WAL) · Alembic-Migrationen · Append-only Event-Log     │
 └──────────────────────────────────────────────────────────────────────────────────────────┘
@@ -35,18 +35,21 @@ anfangs nur der *bevorzugte* verantwortliche Agent – nicht Teil des Kerns.
 | API | `backend/aicc/api` | REST + WebSocket | ✅ umgesetzt |
 | Adapter | `backend/aicc/adapters` | Einheitliche Schnittstelle + Katalog | 🟡 Prozess-Adapter (allgemeiner CLI-Adapter) und direkter Adapter (Ollama, ADR 0012); anbieterspezifische folgen |
 | Orchestrator-Zugang + MCP-Server | `aicc/services/orchestrator.py`, `aicc/mcp_server.py` | Claude Code legt lokale Agenten an, delegiert, prüft (ADR 0013) | ✅ |
-| Runner | `backend/aicc/runner` | Läufe, Prozessbaum-Abbruch, Timeout, Protokolle, Wiederherstellung, Prüfungsausführung (ADR 0009) | ✅ umgesetzt; Worktrees folgen |
+| Runner | `backend/aicc/runner` | Läufe, Prozessbaum-Abbruch, Timeout, Protokolle, Wiederherstellung, Prüfungsausführung (ADR 0009) | ✅ umgesetzt |
+| Worktrees und Freigaben | `services/worktrees.py`, `services/approvals.py` | Worktree je Aufgabe, Übernehmen/Verwerfen nur durch den Benutzer (ADR 0015) | ✅ umgesetzt |
+| Versuche und Team | `services/attempts.py`, `services/team.py` | Versuchslimits, Abbruch, Wiederholung (ADR 0026–0028); Agent-zu-Agent über Marker (ADR 0019) | ✅ umgesetzt |
 | Projekte | `backend/aicc/services/projects.py` | Arbeitsordner (mehrere, `project_paths`), Prüfbefehle, Archivierung (ADR 0029) | ✅ umgesetzt; Git-Anbindung folgt |
 | API-Schutz | `backend/aicc/api/security.py` | Host-, Origin-, Header-Prüfung | ✅ umgesetzt |
 | Beobachtung | `backend/aicc/services/observe.py`, `hooks_install.py` | Normal gestartete Claude-Code-Sitzungen über HTTP-Hooks (ADR 0010) | ✅ umgesetzt |
 | Verbrauch Claude Code | `backend/aicc/services/telemetry.py` | Tokens, geschätzte Kosten, angemeldetes Konto über OpenTelemetry (OTLP/HTTP-JSON), verknüpft über `session.id`/`agent_id` (ADR 0011) | ✅ umgesetzt |
 | Konten | `backend/aicc/services/claude_accounts.py` | Konfigurationsordner je Konto, `claude auth status`, Standardkonto (`CLAUDE_CONFIG_DIR`), Starten (ADR 0011) | ✅ umgesetzt, Windows-Teil ungetestet |
-| Orchestrator | `backend/aicc/orchestrator` | Delegationsentscheidung, Zerlegung | Phase 4 |
-| Benchmark | `backend/aicc/benchmark`, `benchmarks/` | Aufgaben, Auswertung, Leistungsprofile | Phase 3 |
+| Orchestrator-Policy | `backend/aicc/services/policy.py` | Empfehlung über `route_task`: selbst, delegieren, zerlegen, rückfragen; Modellhinweis und Eskalationsgründe; Speicherung je Sitzung (ADR 0018, 0021, 0030) | ✅ umgesetzt, beratend |
+| Benchmark | `services/benchmark.py`, `services/benchmark_code.py`, `benchmarks/` | Text- und Code-Aufgaben, Freigabestufen je Agent × Kategorie (ADR 0017, 0020) | ✅ umgesetzt; Rubrik-Bewertung offen |
+| Rollendateien (Entwurf) | `claude-config/agents/` | Rollen research, qa-review, security, testing für Claude-Code-Unteragenten; nicht installiert (ADR 0031) | 🟡 Entwurf |
 | Frontend | `frontend/` | Oberfläche (Dashboard, Agenten, Aufgaben, Live Monitor, Claude Code, Usage), Gestaltung „Leitstand“ mit Kontowahlschalter | 🟡 umgesetzt, weitere Bereiche geplant (ADR 0008) |
-| Integrationen | `backend/aicc/integrations` | GitHub, Discord | Phase 6 |
+| Integrationen | – | GitHub, Discord | geplant (Phase 6), noch kein Code |
 
-## 3. Datenbankmodell (Revision 0004)
+## 3. Datenbankmodell (Revision 0014; live bis zur Freigabe 0013)
 
 ```
 agents ─┬─< task_assignments >─┬─ tasks ─┬─< quality_checks
@@ -59,18 +62,26 @@ projects ─< tasks.project_id      (Arbeitsordner + Prüfbefehle als Argumentli
 observed_sessions ─< observed_agents, observed_tool_calls   (beobachtete Claude-Code-Sitzungen, getrennt vom Rest)
                   └─< observed_api_requests                   (Tokens/Kosten je API-Aufruf aus OpenTelemetry; Summen an Sitzung und Agent)
 claude_profiles                                              (Konto = Konfigurationsordner; Bezug zu Sitzungen über die Kontobezeichnung)
+projects ─< project_paths                                    (mehrere Arbeitsordner je Projekt, ADR 0029)
+tasks ─< task_worktrees, approvals                           (Worktree je Aufgabe, Freigaben des Benutzers, ADR 0015)
+agents ─< agent_category_levels, benchmark_runs              (Freigabestufen und Benchmark-Läufe, ADR 0017/0020)
+observed_delegations, observed_usage_daily, routing_decisions (Delegationslinien, Tagesverbrauch, route_task-Empfehlungen)
 ```
 
 - **tasks.version**: optimistische Sperre; jede Änderung verlangt `expected_version` → keine verlorenen Updates,
   Basis für „keine doppelte Ausführung“.
 - **tasks.progress = NULL** bedeutet „unbekannt“. Kein Wert wird geraten.
+- **tasks.complexity** (Migration 0014): `simple|normal|complex` oder `NULL` = nicht eingestuft. `NULL` gilt bei
+  Freigaben als „complex“ (mindestens `review`, ADR 0031 Nachtrag 4d); kein Backfill bestehender Aufgaben.
+  REST: `POST /api/tasks` und `PATCH /api/tasks/{id}` nehmen `complexity` an (PATCH mit `null` setzt zurück),
+  `GET` liefert es; ungültige Werte → 422. Orchestrator: `delegate_task` (Pflicht), `create_team_task` (optional).
 - **task_assignments.reason** ist Pflicht: beantwortet „Warum wurde dieser Agent gewählt?“ dauerhaft.
 - **messages**: DB-Constraint erzwingt `sender_kind='agent' ⇔ sender_agent_id gesetzt`. Über die API kann
   nur der Benutzer schreiben; Agentennachrichten entstehen nur im Adapterpfad.
 - **usage_records**: Jeder Wert hat eine Herkunftsspalte; DB-Constraint `Wert NULL ⇔ unavailable`.
 - **events**: Wird nie verändert; dient als Audit-Log und als Quelle für den Live-Monitor.
 
-Geplant: `artifacts`, `approvals`, `worktrees`, `benchmark_*`, `agent_category_scores`.
+Geplant: `artifacts`.
 
 ## 4. Agentenadapter-Konzept
 
@@ -108,11 +119,14 @@ Regeln:
 - Typen: instruction, question, answer, finding, result, handover, status, note.
 - Status `stored` = gespeichert; `delivered` setzt ausschließlich ein Adapter, der die Nachricht nachweislich
   an den Empfänger übergeben hat.
-- Agent → Agent läuft über den Orchestrator (Mailbox je Aufgabe).
+- Agent → Agent (ADR 0019): im gemeinsamen Aufgabenbereich (`create_team_task`, `delegate_task(parent=…)`) über
+  Marker in der Antwort (`FRAGE an …`, `ANTWORT an …`, `ERKENNTNIS:`). Das System stellt sie nach dem Lauf zu und
+  startet höchstens 6 automatische Folgeläufe je Oberaufgabe.
 - **Claude Code als Orchestrator (ADR 0013):** Der MCP-Server `aicc` (stdio, `python -m aicc mcp`) gibt Claude Code
   diese Werkzeuge:
   - `status`, `list_local_models`, `create_local_agent`
-  - `delegate_task`, `get_task`, `send_message`, `start_run`, `review_task`
+  - `route_task` (Empfehlung, ADR 0018/0030), `delegate_task`, `get_task`, `send_message`, `start_run`, `review_task`
+  - `create_team_task` (ADR 0019), `request_approval`
 
   Er spricht das Backend unter `/api/orchestrator/*` mit dem lokalen Token an. Alle Aktionen laufen als Akteur
   „orchestrator“ durch Ereignisprotokoll und Qualitätsgate. Claude Code darf nur lokale Modelle ohne Rechte
@@ -123,8 +137,8 @@ Regeln:
 - Projektzuordnung beobachteter Sitzungen (ADR 0029, `observe.match_project`): beim Lesen berechnet – zuerst über
   `task_worktrees`, dann tiefster passender Ordner eines aktiven Projekts; archivierte Projekte ordnen nichts zu.
   Beobachtete Sitzungen bleiben observe-only.
-- Geplant: Werkzeuge für Agenten selbst (`read_inbox`, `report_finding`, `submit_result`, Token je Lauf), sobald ein
-  Agent während eines Laufs Nachrichten empfangen kann.
+- AICC-Arbeiter haben keine MCP-Werkzeuge und können nicht weiterdelegieren (ADR 0014). Einen Echtzeit-Dialog
+  innerhalb eines Laufs gibt es nicht; jede Rückfrage kostet einen weiteren Lauf (ADR 0019).
 - Kontext-Weitergabe: Ein Agent erhält nur Aufgabenbeschreibung, relevante Nachrichten und referenzierte Artefakte –
   keine kompletten Verläufe.
 
@@ -153,17 +167,35 @@ Höchstens 3 Review-Ablehnungen; die dritte setzt die Aufgabe auf `failed`.
 
 ## 7. Berechtigungsmodell
 
-Berechtigungen je Agent (Stand jetzt gespeichert und auditiert; Durchsetzung durch den Runner ab Phase 2):
+Berechtigungen je AICC-Agent (gespeichert und auditiert; der Claude-Code-Adapter leitet daraus die erlaubten
+Werkzeuge ab, `TOOLS_BY_PERMISSION`):
 
 `fs.read`, `fs.write`, `fs.create`, `fs.delete`, `exec.tests`, `exec.shell`, `git.read`, `git.commit`, `git.push`,
 `git.destructive`, `net.access`, `project.cross`
 
 - Effektive Rechte eines Laufs = Agentenrechte ∩ Aufgabenbedarf ∩ Projektgrenzen.
-- Freigabepflichtig (Approval-Workflow, Phase 2): `fs.delete` auf geschützte Pfade, `git.destructive`,
-  `git.push` auf Hauptzweige, Änderungen an Sicherheitskonfiguration, Releases, Deployments, Veröffentlichungen.
+- Umgesetzte Freigaben des Benutzers: `worktree.merge`, `worktree.discard` (ADR 0015). Weitere freigabepflichtige
+  Aktionen (`git.destructive`, `git.push` auf Hauptzweige, Sicherheitskonfiguration, Releases, Deployments,
+  Veröffentlichungen) führt kein Agent des Command Centers aus.
 - Umsetzung über die nativen Permission-Mechanismen der CLIs (z. B. erlaubte Werkzeuge/Befehle), plus isolierte
   Worktrees. Das Command Center erweitert nie Rechte über eine Nachricht.
 - Discord und künftiger Fernzugriff nutzen dieselbe serverseitige Prüfung.
+
+**Rollenmodell (ADR 0031).** Maßgeblich für Rechte ist allein das Freigabesystem: Freigabestufen je Agent ×
+Kategorie (ADR 0017/0020), Agentenberechtigungen und Freigaben des Benutzers.
+
+- **Typ A – Claude-Code-Unteragenten** (Rollendateien in `claude-config/agents/`, Entwurf, nicht installiert):
+  Arbeit des Koordinators (ADR 0030), höchstens die Rechte der Sitzung. `tools:` ist Pflicht und schränkt nur ein;
+  andere Schlüssel als `name`, `description`, `tools`, `model` sind verboten. qa-review und security nur `Read`,
+  `Grep`, `Glob`. Einheitliches Ergebnisformat: ERGEBNIS, ANNAHMEN, OFFEN, BELEGE, VERTRAUEN.
+  Geprüft durch `backend/tests/test_role_files.py`.
+- **Typ B – AICC-Arbeiter** über `delegate_task`: Werkzeuge aus den Agentenberechtigungen, kein MCP,
+  `bypassPermissions` und `auto` ausgeschlossen (ADR 0014); gesperrte Kategorien werden abgelehnt (ADR 0017).
+  Die Mindeststufe (hohes/kritisches Risiko oder „complex“ → `review`) erzwingt `release.ensure_release` bei
+  Delegation, Zuweisung und jedem Laufstart; `delegate_task` verlangt `risk_level` und `complexity` (ADR 0031).
+  Die Komplexität wird gespeichert (Migration 0014); nicht eingestufte Aufgaben gelten als „complex“.
+- Sonnet koordiniert, Opus nur mit Eskalationsgrund; lokale Modelle zuerst, wenn sie eine ausreichende Freigabe
+  haben. Externe Claude-Code-Sitzungen bleiben observe-only.
 
 ## 8. Qualitätsgate
 

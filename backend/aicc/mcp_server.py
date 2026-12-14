@@ -173,15 +173,26 @@ def build_server(backend: Backend | None = None) -> Any:
         "delegate_task(parent=task_id) an verschiedene Agenten geben: Sie sehen sich gegenseitig, können "
         "einander fragen (FRAGE an/ANTWORT an) und Erkenntnisse teilen; Rückfragen starten automatisch "
         "einen Lauf beim Gefragten (begrenzt). get_task auf die Oberaufgabe zeigt Teilaufgaben und Austausch."
+        " "
+        "complexity (simple|normal|complex) stuft den Bereich ein; ohne Angabe gilt er als complex, "
+        "Teilaufgaben brauchen dann complex und Agenten mit mindestens `review`."
     )
     async def create_team_task(
-        title: str, description: str = "", category: str = "research", risk_level: str = "low"
+        title: str,
+        description: str = "",
+        category: str = "research",
+        risk_level: str = "low",
+        complexity: str | None = None,
     ) -> dict[str, Any]:
-        result: dict[str, Any] = await call(
-            "POST",
-            "/api/orchestrator/team-tasks",
-            {"title": title, "description": description, "category": category, "risk_level": risk_level},
-        )
+        body: dict[str, Any] = {
+            "title": title,
+            "description": description,
+            "category": category,
+            "risk_level": risk_level,
+        }
+        if complexity is not None:
+            body["complexity"] = complexity
+        result: dict[str, Any] = await call("POST", "/api/orchestrator/team-tasks", body)
         return result
 
     @server.tool(description="Installierte lokale Modelle (Ollama) mit Größe und Parametern.")
@@ -213,7 +224,9 @@ def build_server(backend: Backend | None = None) -> Any:
         "wait_seconds (0–600): so lange auf das Ergebnis warten; danach mit get_task nachsehen. "
         "category: research, documentation, log_analysis, programming, debugging, architecture, testing, "
         "automation, other. Bei Agenten, die in einem Ordner arbeiten, project angeben. Für gesperrte "
-        "Kategorien (siehe status → freigaben) wird die Delegation abgelehnt. parent: task_id einer "
+        "Kategorien (siehe status → freigaben) wird die Delegation abgelehnt. Pflicht: risk_level (low, "
+        "medium, high, critical) und complexity (simple, normal, complex) – hohes/kritisches Risiko oder "
+        "complex verlangt mindestens Stufe review, sonst wird abgelehnt. parent: task_id einer "
         "Oberaufgabe aus create_team_task – dann sehen sich die Agenten als Team und können einander "
         "Fragen stellen."
     )
@@ -221,6 +234,8 @@ def build_server(backend: Backend | None = None) -> Any:
         agent: str,
         title: str,
         description: str,
+        risk_level: str,
+        complexity: str,
         category: str = "research",
         reason: str = "Von Claude Code delegiert",
         project: str | None = None,
@@ -235,6 +250,8 @@ def build_server(backend: Backend | None = None) -> Any:
                 "title": title,
                 "description": description,
                 "category": category,
+                "risk_level": risk_level,
+                "complexity": complexity,
                 "reason": reason,
                 "project": project,
                 "start": True,

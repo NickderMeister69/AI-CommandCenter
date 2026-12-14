@@ -28,12 +28,13 @@ from aicc.domain.enums import (
     RecipientKind,
     RiskLevel,
     TaskCategory,
+    TaskComplexity,
     TaskStatus,
 )
 from aicc.models import Agent, Approval, Message, Project, QualityCheck, Run, Task, TaskWorktree
 from aicc.runner.manager import RunManager
 from aicc.schemas import AgentCreate, AssignmentCreate, CheckReport, TaskCreate, TaskTransition
-from aicc.services import agents, attempts, benchmark, messages, tasks, team
+from aicc.services import agents, attempts, benchmark, messages, release, tasks, team
 from aicc.services.errors import ConflictError, NotFoundError, ValidationFailedError
 
 ORCHESTRATOR_ID = "claude-code"
@@ -104,13 +105,16 @@ def delegate(
     description: str,
     category: TaskCategory,
     risk_level: RiskLevel,
+    complexity: release.Complexity,
     reason: str,
     project_ref: str | None,
     start: bool,
     parent_id: str | None = None,
 ) -> tuple[Task, Run | None]:
     agent = find_agent(session, agent_ref)
-    benchmark.ensure_delegable(session, agent, category)
+    # Vor dem Anlegen prüfen: eine abgelehnte Delegation hinterlässt keine Aufgabe (ADR 0031).
+    release.ensure_not_weaker_than_parent(session, parent_id, risk_level, complexity)
+    release.ensure_delegation(session, agent, category, risk_level, complexity)
     project = find_project(session, project_ref)
     task = tasks.create(
         session,
@@ -119,6 +123,7 @@ def delegate(
             description=description,
             category=category,
             risk_level=risk_level,
+            complexity=TaskComplexity(complexity),
             project_id=project.id if project else None,
             parent_id=parent_id,
         ),
@@ -131,12 +136,27 @@ def delegate(
 
 
 def create_team_task(
-    session: Session, *, title: str, description: str, category: TaskCategory, risk_level: RiskLevel
+    session: Session,
+    *,
+    title: str,
+    description: str,
+    category: TaskCategory,
+    risk_level: RiskLevel,
+    complexity: TaskComplexity | None = None,
 ) -> Task:
-    """Gemeinsamer Aufgabenbereich (ADR 0019): Teilaufgaben darunter per delegate(parent_id=…)."""
+    """Gemeinsamer Aufgabenbereich (ADR 0019): Teilaufgaben darunter per delegate(parent_id=…).
+
+    Teilaufgaben dürfen nicht unter Risiko und Komplexität des Bereichs liegen; ohne Einstufung (None) gilt
+    der Bereich als complex, seine Teilaufgaben brauchen dann complex und mindestens `review`."""
     return tasks.create(
         session,
-        TaskCreate(title=title, description=description, category=category, risk_level=risk_level),
+        TaskCreate(
+            title=title,
+            description=description,
+            category=category,
+            risk_level=risk_level,
+            complexity=complexity,
+        ),
         actor_kind=ORCH,
     )
 
@@ -230,6 +250,7 @@ def summary(session: Session, task: Task) -> dict[str, Any]:
         "title": task.title,
         "status": task.status.value,
         "status_reason": task.status_reason,
+        "complexity": task.complexity.value if task.complexity else None,
         "agent": agent.name if agent else None,
         "result": (task.result or "")[-6000:] or None,
         "last_run": None

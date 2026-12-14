@@ -66,7 +66,7 @@ export function agentFixture(over: Record<string, unknown> = {}) {
 
 export function taskFixture(over: Record<string, unknown> = {}) {
   return {
-    id: "t1", title: "Logs analysieren", description: "", category: "log_analysis", risk_level: "medium",
+    id: "t1", title: "Logs analysieren", description: "", category: "log_analysis", risk_level: "medium", complexity: null,
     priority: "normal", status: "in_review", status_reason: null, created_by_kind: "user", created_by_id: null,
     responsible_agent_id: "a1", parent_id: null, project_id: null, progress: null, result: "Ursache: Timeout", created_at: now,
     updated_at: now, started_at: now, completed_at: null, version: 4, depends_on: [], assignments: [], checks: [], ...over,

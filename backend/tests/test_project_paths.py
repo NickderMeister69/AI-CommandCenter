@@ -29,6 +29,7 @@ from aicc.models import (
 )
 from aicc.services import claude_accounts, observe
 from aicc.services.errors import ConflictError
+from tests.conftest import grant
 from tests.test_ollama import FakeOllama, _agent
 
 MIGRATION = (
@@ -123,7 +124,7 @@ def test_0011_creates_primary_paths_for_existing_projects(tmp_path: Path) -> Non
         _insert_project(conn, "p1", "A", "C:\\Kunde\\A")
         _insert_project(conn, "p2", "B", "C:\\Kunde\\A\\B")  # verschachtelt: erlaubt
     run_migrations(engine)
-    assert current_revision(engine) == "0013"
+    assert current_revision(engine) == "0014"
     with engine.connect() as conn:
         rows = conn.execute(
             text("SELECT project_id, path, path_key, is_primary FROM project_paths ORDER BY project_id")
@@ -303,17 +304,20 @@ def test_archive_blocks_new_tasks_and_reactivate_allows_them(client: TestClient,
     assert "project.archived" in events and "project.reactivated" in events
 
 
+_RISK = {"risk_level": "low", "complexity": "normal"}  # Pflichtangaben seit ADR 0031
+
+
 def test_orchestrator_cannot_delegate_into_archived_project(client: TestClient, tmp_path: Path) -> None:
     p = _project(client, _dir(tmp_path, "a"), "Archiv")
     client.post(f"/api/projects/{p['id']}/archive")
     headers = {"X-AICC-Orchestrator-Token": client.app.state.hook_token}  # type: ignore[attr-defined]
     r = client.post(
         "/api/orchestrator/tasks",
-        json={"agent": "egal", "title": "t", "project": "Archiv", "start": False},
+        json={"agent": "egal", "title": "t", "project": "Archiv", "start": False, **_RISK},
         headers=headers,
     )
     assert r.status_code in {404, 409}  # unbekannter Agent wird vorher erkannt: Agent anlegen
-    client.post(
+    egal = client.post(
         "/api/agents",
         json={
             "name": "egal",
@@ -322,10 +326,11 @@ def test_orchestrator_cannot_delegate_into_archived_project(client: TestClient, 
             "kind": "external",
             "permissions": [],
         },
-    )
+    ).json()
+    grant(client, egal, "research")  # sonst greift die Freigabeprüfung vor der Archivprüfung
     r = client.post(
         "/api/orchestrator/tasks",
-        json={"agent": "egal", "title": "t", "project": "Archiv", "start": False},
+        json={"agent": "egal", "title": "t", "project": "Archiv", "start": False, **_RISK},
         headers=headers,
     )
     assert r.status_code == 409 and "archiviert" in r.json()["detail"], r.text
@@ -336,6 +341,7 @@ def _assigned_task(client: TestClient, fake: FakeOllama, project: dict) -> dict:
     t = client.post(
         "/api/tasks", json={"title": "T", "category": "documentation", "project_id": project["id"]}
     ).json()
+    grant(client, agent, "documentation")
     r = client.post(f"/api/tasks/{t['id']}/assignments", json={"agent_id": agent["id"], "reason": "Test"})
     assert r.status_code == 201, r.text
     return r.json()
@@ -623,7 +629,7 @@ def test_0012_marks_existing_benchmark_projects(tmp_path: Path) -> None:
 
     before = counts()
     run_migrations(engine)
-    assert current_revision(engine) == "0013"
+    assert current_revision(engine) == "0014"
     assert counts() == before
     with engine.connect() as conn:
         marks = dict(conn.execute(text("SELECT id, benchmark FROM projects")).all())
