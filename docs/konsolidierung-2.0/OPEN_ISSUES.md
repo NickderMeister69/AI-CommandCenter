@@ -12,7 +12,8 @@ Kennzeichnung der Belege:
 
 ## 1. Fehler
 
-### I-1 Shutdown hängt beim Warten auf Hintergrund-Tasks (P1)
+### I-1 Shutdown hängt beim Warten auf Hintergrund-Tasks (P1 → weitgehend behoben)
+- **Stand 2026-12-14:** `a4f2135` behebt die WebSocket-Hypothese: Der Handler liest jetzt bis zur Trennung und bemerkt so den Shutdown (`routes._until_disconnect`, Test `test_ws_shutdown.py`). Nicht umgesetzt: `timeout_graceful_shutdown` in `desktop.py` als Absicherung; der Hänger wurde nicht am Live-System nachgestellt.
 - **Befund:**
   - `desktop.py:277-300` startet uvicorn ohne `timeout_graceful_shutdown` [Code].
   - uvicorn wartet in `_wait_tasks_to_complete` daher unbegrenzt auf `server_state.tasks`.
@@ -27,7 +28,8 @@ Kennzeichnung der Belege:
   - Reproduktion auf separatem Port mit einer DB-Kopie (faulthandler oder py-spy).
   - Danach die Ursache beheben (ROADMAP Schritt 2).
 
-### I-2 Runner-Bereinigung wird beim Shutdown übersprungen (P1)
+### I-2 Runner-Bereinigung wird beim Shutdown übersprungen (P1 → weitgehend behoben)
+- **Stand 2026-12-14:** `a4f2135`: `RunManager.shutdown` nutzt eine gemeinsame Frist, meldet verspätete Threads und startet keine Nachlauf-Aktionen mehr (Test `test_runner_shutdown.py`). Offen: Nachweis an einem echten Hänger, dass keine Kindprozesse übrig bleiben.
 - **Befund:**
   - `RunManager.shutdown` [Code: runner/manager.py:417-439] und `_kill_tree` (taskkill /T /F) [Code: runner/process.py:68] sind schlüssig.
   - Sie laufen aber nur, wenn der Lifespan-Shutdown erreicht wird (I-1).
@@ -47,7 +49,8 @@ Kennzeichnung der Belege:
 
 ## 2. Technische Schulden
 
-### I-5 Großer, nicht committeter Arbeitsstand (P1)
+### I-5 Großer, nicht committeter Arbeitsstand (erledigt)
+- **Stand 2026-12-14:** mit `2a6b8f5` committet (Migrationen 0010–0012, ADR 0026–0029).
 - 50 Einträge im Git-Status, darunter die Migrationen 0010–0012 und die ADRs 0026–0029.
 - Die Live-DB läuft bereits mit 0012, das Repository auf `main` enthält diese Migrationen aber noch nicht.
 - **Vorschlag:** Nach grünem `check.ps1` in sinnvollen Schritten committen, nach Freigabe durch den Benutzer.

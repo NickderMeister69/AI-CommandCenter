@@ -31,5 +31,6 @@
 | [0027](0027-abbruch-fehlgeschlagener-aufgaben.md) | Abbruch fehlgeschlagener Aufgaben (FAILED → CANCELLED) | angenommen |
 | [0028](0028-wiederholung-und-versuchslimits.md) | Fehlerklassen, Versuchslimits und automatische Wiederholung (R7) | angenommen |
 | [0029](0029-projektpfade-und-archivierung.md) | Mehrere Projektordner, Archivierung und Sitzungszuordnung (R9) | angenommen |
+| [0030](0030-unteragenten-als-arbeit-des-koordinators.md) | Unteragenten der Sitzung gelten als Arbeit des Koordinators | angenommen |
 
 Vorlage: Kontext · Entscheidung · Alternativen · Konsequenzen.

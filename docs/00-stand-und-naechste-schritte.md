@@ -138,6 +138,11 @@ des Microsoft-Store-Pythons und läuft nach einem Fehler mit den übrigen Schrit
    werden aktiven Projekten zugeordnet (Worktree zuerst, sonst tiefster Ordner), observe-only. Migration 0011 prüft
    doppelte Ordner vor jeder Änderung. **Offen:** Live-Migration 0010 + 0011 (nur nach Freigabe und Sicherung).
    R10/R11 nur vorgedacht.
+9. **Phase 2 – Globaler Orchestrator (seit 2026-12-14):** Plan in
+   [konsolidierung-2.0/PHASE2_PLAN.md](konsolidierung-2.0/PHASE2_PLAN.md). Etappe 1 erledigt: ADR 0030
+   (Unteragenten der Sitzung = Arbeit des Koordinators, der jedes Ergebnis prüft; Review/Security nur lesend;
+   AICC-Arbeiter unverändert nach ADR 0017). Als Nächstes: Modellhinweis in `route_task` (Etappe 2), Speichern der
+   Routing-Entscheidungen (Etappe 3).
 
 ## 5. Bekannte Einschränkungen
 
