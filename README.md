@@ -157,6 +157,7 @@ Schreibende Anfragen brauchen den Header `X-AICC-Client` (Schutz vor fremden Web
 | POST/GET | `/api/orchestrator/tasks` · `/api/orchestrator/tasks/{id}` | Aufgabe delegieren (zuweisen + Lauf) / kompakte Sicht |
 | POST | `/api/orchestrator/tasks/{id}/messages` · `/runs` · `/review` | Nachricht als Orchestrator, weiterer Lauf, Review über das Qualitätsgate |
 | POST | `/api/orchestrator/team-tasks` | Gemeinsame Oberaufgabe; Teilaufgaben per `parent` in `/api/orchestrator/tasks` – Agenten fragen einander per Marker (ADR 0019) |
-| POST | `/api/orchestrator/route` | Empfehlung der Orchestrator-Policy: selbst / delegieren / zerlegen / Rückfrage (ADR 0018); je Kandidat Stufe, Korrekturquote, Kosten und Laufzeit (ADR 0021); `model_hint` (local/sonnet/opus) mit `escalation_reasons` (ADR 0030) |
+| POST | `/api/orchestrator/route` | Empfehlung der Orchestrator-Policy: selbst / delegieren / zerlegen / Rückfrage (ADR 0018); je Kandidat Stufe, Korrekturquote, Kosten und Laufzeit (ADR 0021); `model_hint` (local/sonnet/opus) mit `escalation_reasons` (ADR 0030); jede Empfehlung wird gespeichert (`routing_id`) |
+| GET | `/api/orchestrator/routing-decisions?session_id=` | Gespeicherte Empfehlungen, neueste zuerst; Sitzung und Agent ordnet die Hook-Meldung von `route_task` zu (ADR 0030) |
 | POST | `/api/orchestrator/tasks/{id}/approvals` | Claude Code fragt eine Freigabe an (entscheiden kann nur der Benutzer) |
 | WS | `/ws/events?after_id=` | Live-Ereignisse inkl. Nachladen |

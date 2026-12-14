@@ -22,7 +22,7 @@ def test_migrations_idempotent(tmp_path: Path) -> None:
     run_migrations(engine)
     first = current_revision(engine)
     run_migrations(engine)
-    assert current_revision(engine) == first == "0012"
+    assert current_revision(engine) == first == "0013"
 
 
 def test_upgrade_keeps_existing_data(tmp_path: Path) -> None:
@@ -67,7 +67,7 @@ def test_upgrade_keeps_existing_data(tmp_path: Path) -> None:
             {"n": now},
         )
     run_migrations(engine)
-    assert current_revision(engine) == "0012"
+    assert current_revision(engine) == "0013"
     with engine.connect() as conn:
         assert conn.execute(text("SELECT count(*) FROM task_assignments")).scalar() == 1
         assert conn.execute(text("SELECT count(*) FROM messages")).scalar() == 1
@@ -252,7 +252,7 @@ def test_0010_backfills_attempts_from_run_count(tmp_path: Path) -> None:
         _insert_run(conn, "r2", "t2", "failed")
         _insert_run(conn, "r3", "t2", "succeeded")
     run_migrations(engine)
-    assert current_revision(engine) == "0012"
+    assert current_revision(engine) == "0013"
     with engine.connect() as conn:
         attempts = dict(conn.execute(text("SELECT id, attempts FROM tasks")).all())
         assert attempts == {"t0": 0, "t1": 1, "t2": 2}
@@ -324,7 +324,7 @@ def test_0010_downgrade_and_upgrade_again_keep_data(tmp_path: Path) -> None:
     assert "failure_kind" not in _columns(engine, "runs")
     assert _index_sql(engine) is None
     run_migrations(engine)
-    assert current_revision(engine) == "0012"
+    assert current_revision(engine) == "0013"
     assert _index_sql(engine) is not None
     with engine.connect() as conn:
         assert conn.execute(text("SELECT attempts FROM tasks WHERE id='t1'")).scalar() == 1

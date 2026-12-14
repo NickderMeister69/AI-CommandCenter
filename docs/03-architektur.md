@@ -117,7 +117,9 @@ Regeln:
   Er spricht das Backend unter `/api/orchestrator/*` mit dem lokalen Token an. Alle Aktionen laufen als Akteur
   „orchestrator“ durch Ereignisprotokoll und Qualitätsgate. Claude Code darf nur lokale Modelle ohne Rechte
   anlegen. Hook-Meldungen dieser Werkzeuge ergeben die Delegationslinien im Agentennetz
-  (`observed_delegations`). Das Projekt ist privat, daher keine Freigabe nötig (O-2).
+  (`observed_delegations`). Empfehlungen von `route_task` werden in `routing_decisions` gespeichert; die
+  Hook-Meldung ordnet sie Sitzung und Agent zu (ohne Fremdschlüssel, überdauert das Aufräumen alter Sitzungen;
+  offene Fragen nur als Anzahl, ADR 0030). Das Projekt ist privat, daher keine Freigabe nötig (O-2).
 - Projektzuordnung beobachteter Sitzungen (ADR 0029, `observe.match_project`): beim Lesen berechnet – zuerst über
   `task_worktrees`, dann tiefster passender Ordner eines aktiven Projekts; archivierte Projekte ordnen nichts zu.
   Beobachtete Sitzungen bleiben observe-only.

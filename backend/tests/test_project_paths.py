@@ -123,7 +123,7 @@ def test_0011_creates_primary_paths_for_existing_projects(tmp_path: Path) -> Non
         _insert_project(conn, "p1", "A", "C:\\Kunde\\A")
         _insert_project(conn, "p2", "B", "C:\\Kunde\\A\\B")  # verschachtelt: erlaubt
     run_migrations(engine)
-    assert current_revision(engine) == "0012"
+    assert current_revision(engine) == "0013"
     with engine.connect() as conn:
         rows = conn.execute(
             text("SELECT project_id, path, path_key, is_primary FROM project_paths ORDER BY project_id")
@@ -623,7 +623,7 @@ def test_0012_marks_existing_benchmark_projects(tmp_path: Path) -> None:
 
     before = counts()
     run_migrations(engine)
-    assert current_revision(engine) == "0012"
+    assert current_revision(engine) == "0013"
     assert counts() == before
     with engine.connect() as conn:
         marks = dict(conn.execute(text("SELECT id, benchmark FROM projects")).all())

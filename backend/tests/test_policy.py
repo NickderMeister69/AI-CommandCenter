@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from collections.abc import Iterator
 from typing import Any
 
@@ -14,7 +15,7 @@ from aicc.mcp_server import build_server
 from aicc.models import BenchmarkRun, Task
 from aicc.services import benchmark, policy
 from tests.test_ollama import FakeOllama, _agent
-from tests.test_orchestrator import ClientBackend
+from tests.test_orchestrator import ClientBackend, _hook
 
 
 @pytest.fixture
@@ -233,3 +234,38 @@ def test_model_hint_is_local_only_when_delegated_to_a_local_agent(
     high = policy.recommend(session, category=TaskCategory.RESEARCH, risk=RiskLevel.HIGH)
     assert (high["decision"], high["model_hint"]) == ("delegate", "local")
     assert high["escalation_reasons"]
+
+
+def test_routing_decision_is_stored_and_linked_to_the_session(client: TestClient, fake: FakeOllama) -> None:
+    """ADR 0030: jede Empfehlung wird gespeichert; die Hook-Meldung ordnet sie Sitzung und Agent zu."""
+    _agent(client, fake)
+    headers = {"X-AICC-Orchestrator-Token": client.app.state.hook_token}  # type: ignore[attr-defined]
+    body = {"category": "architecture", "risk_level": "high", "open_questions": ["geheim? nein"]}
+    first = client.post("/api/orchestrator/route", json=body, headers=headers).json()
+    second = client.post("/api/orchestrator/route", json={"category": "research"}, headers=headers).json()
+    assert first["routing_id"] != second["routing_id"]
+
+    def route_hook(tool_use_id: str, response: Any) -> None:
+        payload = {"hook_event_name": "PostToolUse", "tool_name": "mcp__aicc__route_task"}
+        _hook(client, {**payload, "tool_use_id": tool_use_id, "tool_input": {}, "tool_response": response})
+
+    _hook(client, {"hook_event_name": "SessionStart", "source": "startup"})
+    route_hook("r1", [{"type": "text", "text": json.dumps(first)}])  # wie MCP es liefert: JSON als Text
+    route_hook("r2", {"text": "kaputt"})  # ohne ID: nichts passiert
+    route_hook("r3", [{"type": "text", "text": json.dumps(first)}])  # erneut: bleibt einmal zugeordnet
+
+    mine = client.get("/api/orchestrator/routing-decisions?session_id=s-orch", headers=headers).json()
+    assert [d["id"] for d in mine] == [first["routing_id"]]
+    row = mine[0]
+    assert (row["session_id"], row["agent_id"]) == ("s-orch", "main")
+    assert (row["decision"], row["model_hint"], row["category"], row["risk_level"]) == (
+        first["decision"],
+        "opus",
+        "architecture",
+        "high",
+    )
+    assert row["escalation_reasons"] == first["escalation_reasons"] and row["open_questions"] == 1
+    assert "geheim" not in json.dumps(mine)  # Fragen nur gezählt, nicht gespeichert
+    everything = client.get("/api/orchestrator/routing-decisions", headers=headers).json()
+    assert {d["id"] for d in everything} == {first["routing_id"], second["routing_id"]}
+    assert client.get("/api/orchestrator/routing-decisions").status_code in {401, 403}

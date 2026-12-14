@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 
 from aicc.adapters import registry
 from aicc.domain.enums import ACTIVE_RUN_STATES, AgentStatus, ReleaseLevel, RiskLevel, TaskCategory
-from aicc.models import Agent, Run, Task, UsageRecord
+from aicc.models import Agent, RoutingDecision, Run, Task, UsageRecord
 from aicc.services import benchmark
 
 Complexity = Literal["simple", "normal", "complex"]
@@ -201,3 +201,42 @@ def recommend(
         agent=best["agent"],
         review_required=review,
     )
+
+
+def record(
+    db: Session,
+    result: dict[str, Any],
+    *,
+    category: TaskCategory,
+    risk: RiskLevel,
+    complexity: str,
+    parts: int,
+    open_questions: int,
+) -> dict[str, Any]:
+    """Speichert eine Empfehlung (ADR 0030); die Sitzung ordnet später die Hook-Meldung zu."""
+    row = RoutingDecision(
+        category=category.value,
+        risk_level=risk.value,
+        complexity=complexity,
+        parts=parts,
+        open_questions=open_questions,
+        decision=result["decision"],
+        reason=result["reason"],
+        required_level=result["required_level"],
+        model_hint=result["model_hint"],
+        escalation_reasons=result["escalation_reasons"],
+        agent=result.get("agent"),
+    )
+    db.add(row)
+    db.commit()
+    return {**result, "routing_id": row.id}
+
+
+def decisions(db: Session, *, session_id: str | None = None, limit: int = 100) -> list[dict[str, Any]]:
+    """Gespeicherte Empfehlungen, neueste zuerst."""
+    query = select(RoutingDecision).order_by(RoutingDecision.created_at.desc()).limit(limit)
+    if session_id is not None:
+        query = query.where(RoutingDecision.session_id == session_id)
+    return [
+        {c.name: getattr(row, c.name) for c in RoutingDecision.__table__.columns} for row in db.scalars(query)
+    ]

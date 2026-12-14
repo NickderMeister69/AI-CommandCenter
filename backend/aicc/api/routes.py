@@ -941,7 +941,7 @@ def orchestrator_team_task(body: TeamTaskCreate, session: SessionDep) -> dict[st
 
 @orch.post("/route")
 def orchestrator_route(body: RouteRequest, session: SessionDep) -> dict[str, Any]:
-    return policy.recommend(
+    result = policy.recommend(
         session,
         category=body.category,
         risk=body.risk_level,
@@ -949,6 +949,24 @@ def orchestrator_route(body: RouteRequest, session: SessionDep) -> dict[str, Any
         parts=body.parts,
         open_questions=body.open_questions,
     )
+    return policy.record(
+        session,
+        result,
+        category=body.category,
+        risk=body.risk_level,
+        complexity=body.complexity,
+        parts=body.parts,
+        open_questions=len(body.open_questions),
+    )
+
+
+@orch.get("/routing-decisions")
+def orchestrator_routing_decisions(
+    session: SessionDep,
+    session_id: Annotated[str | None, Query(max_length=100)] = None,
+    limit: Annotated[int, Query(ge=1, le=500)] = 100,
+) -> list[dict[str, Any]]:
+    return policy.decisions(session, session_id=session_id, limit=limit)
 
 
 @orch.get("/tasks/{task_id}")

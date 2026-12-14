@@ -142,7 +142,9 @@ des Microsoft-Store-Pythons und läuft nach einem Fehler mit den übrigen Schrit
    [konsolidierung-2.0/PHASE2_PLAN.md](konsolidierung-2.0/PHASE2_PLAN.md). Etappe 1 erledigt: ADR 0030
    (Unteragenten der Sitzung = Arbeit des Koordinators, der jedes Ergebnis prüft; Review/Security nur lesend;
    AICC-Arbeiter unverändert nach ADR 0017). Etappe 2 erledigt: `route_task` liefert `model_hint` (local/sonnet/opus) und
-   `escalation_reasons`. Als Nächstes: Speichern der Routing-Entscheidungen (Etappe 3).
+   `escalation_reasons`. Etappe 3 erledigt: Empfehlungen werden in `routing_decisions` gespeichert (Migration 0013)
+   und per Hook der Sitzung zugeordnet. Die Live-Datenbank ist noch nicht migriert: Das Backend migriert beim Start
+   automatisch, daher erst nach Freigabe neu starten. Etappen 4–8 offen.
 
 ## 5. Bekannte Einschränkungen
 

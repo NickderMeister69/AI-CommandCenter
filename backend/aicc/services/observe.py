@@ -41,6 +41,7 @@ from aicc.models import (
     ObservedSession,
     ObservedToolCall,
     ObservedUsageDay,
+    RoutingDecision,
     Task,
     utcnow,
 )
@@ -279,6 +280,20 @@ def _note_delegation(
     return task_id
 
 
+_ROUTING_ID_IN_RESPONSE = re.compile(r'\\?"routing_id\\?"\s*:\s*\\?"(' + _UUID + ")")
+
+
+def _note_routing(db: Session, obs: ObservedSession, agent: ObservedAgent, payload: dict[str, Any]) -> None:
+    """Ordnet eine gespeicherte route_task-Empfehlung der Sitzung und dem Agenten zu (ADR 0030)."""
+    if payload.get("tool_name") != "mcp__aicc__route_task":
+        return
+    match = _ROUTING_ID_IN_RESPONSE.search(json.dumps(payload.get("tool_response"), default=str))
+    row = db.get(RoutingDecision, match.group(1)) if match else None
+    if row is not None and row.session_id is None:  # nur einmal zuordnen
+        row.session_id = obs.id
+        row.agent_id = agent.agent_id
+
+
 def _remember_process(obs: ObservedSession, peer: tuple[int, int]) -> None:
     """Merkt sich den Claude-Code-Prozess, der den Hook geschickt hat (lokal über die TCP-Tabelle)."""
     pid = procwatch.connection_owner(*peer)
@@ -387,6 +402,7 @@ def ingest(
             if call.status is ObservedToolStatus.FAILED:
                 obs.error_count += 1
         if event == "PostToolUse":
+            _note_routing(db, obs, agent, payload)
             delegated = _note_delegation(db, obs, agent, payload)
             if delegated is not None:
                 detail["task_id"] = delegated

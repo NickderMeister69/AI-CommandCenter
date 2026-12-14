@@ -570,6 +570,32 @@ class ObservedDelegation(Base):
     created_at: Mapped[datetime] = mapped_column(TZDateTime(), default=utcnow)
 
 
+class RoutingDecision(Base):
+    """Empfehlung von route_task (ADR 0030): was empfohlen wurde und warum, je Sitzung nachvollziehbar.
+
+    session_id/agent_id setzt die Hook-Meldung nach; bewusst ohne FK, damit die Entscheidung das Aufräumen
+    alter Sitzungen überdauert. Offene Fragen werden nur gezählt (freier Text des Aufrufers).
+    """
+
+    __tablename__ = "routing_decisions"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
+    session_id: Mapped[str | None] = mapped_column(String(100), index=True)
+    agent_id: Mapped[str | None] = mapped_column(String(100))  # Haupt-Agent oder Subagent
+    category: Mapped[str] = mapped_column(String(50))
+    risk_level: Mapped[str] = mapped_column(String(20))
+    complexity: Mapped[str] = mapped_column(String(20))
+    parts: Mapped[int] = mapped_column(Integer)
+    open_questions: Mapped[int] = mapped_column(Integer, default=0)
+    decision: Mapped[str] = mapped_column(String(20))
+    reason: Mapped[str] = mapped_column(Text)
+    required_level: Mapped[str] = mapped_column(String(20))
+    model_hint: Mapped[str] = mapped_column(String(20))
+    escalation_reasons: Mapped[list[str]] = mapped_column(JSON, default=list)
+    agent: Mapped[str | None] = mapped_column(String(200))  # empfohlener Agent bei delegate
+    created_at: Mapped[datetime] = mapped_column(TZDateTime(), default=utcnow, index=True)
+
+
 class TaskWorktree(Base):
     """Isolierter Git-Arbeitsbereich einer Aufgabe (eigener Branch, eigener Ordner)."""
 
