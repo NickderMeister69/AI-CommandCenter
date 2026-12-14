@@ -30,7 +30,7 @@ from typing import Any, Protocol
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from aicc.domain.enums import ObservedStatus
+from aicc.domain.enums import ObservedStatus, ProjectStatus
 from aicc.domain.secrets_guard import redact
 from aicc.models import ClaudeProfile, ObservedSession, Project, utcnow
 from aicc.services.errors import ConflictError, NotFoundError, ServiceError, ValidationFailedError
@@ -320,7 +320,8 @@ def activate(db: Session, host: ClaudeHost, profile_id: int) -> ClaudeProfile:
 
 def allowed_launch_dirs(db: Session) -> list[str]:
     dirs = [str(Path.home())]
-    dirs += [p.path for p in db.scalars(select(Project)) if p.path]
+    active = db.scalars(select(Project).where(Project.status == ProjectStatus.ACTIVE))
+    dirs += [pp.path for p in active for pp in p.paths]  # alle Ordner aktiver Projekte (ADR 0029)
     return dirs
 
 

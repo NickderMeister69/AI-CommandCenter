@@ -50,7 +50,7 @@ function CreateTask() {
         <Field label="Projekt (Arbeitsordner)">
           <select className={inputCls} value={projectId} onChange={(e) => setProjectId(e.target.value)}>
             <option value="">– kein Projekt –</option>
-            {(projects.data ?? []).map((p) => (
+            {(projects.data ?? []).filter((p) => p.status !== "archived").map((p) => (
               <option key={p.id} value={p.id}>
                 {p.name}
               </option>

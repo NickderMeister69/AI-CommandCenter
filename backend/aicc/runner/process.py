@@ -51,6 +51,7 @@ class ProcessOutcome:
     # Direkt ausgeführte Agenten (z. B. Ollama): Verbindung kam zustande / gelieferte Verbrauchsdaten
     started: bool = False
     usage: Any = None
+    internal: bool = False  # Ausnahme im Runner selbst (failure_kind internal_error, ADR 0028)
 
     @property
     def succeeded(self) -> bool:

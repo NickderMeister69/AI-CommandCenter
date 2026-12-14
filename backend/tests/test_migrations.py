@@ -22,7 +22,7 @@ def test_migrations_idempotent(tmp_path: Path) -> None:
     run_migrations(engine)
     first = current_revision(engine)
     run_migrations(engine)
-    assert current_revision(engine) == first == "0009"
+    assert current_revision(engine) == first == "0012"
 
 
 def test_upgrade_keeps_existing_data(tmp_path: Path) -> None:
@@ -67,7 +67,7 @@ def test_upgrade_keeps_existing_data(tmp_path: Path) -> None:
             {"n": now},
         )
     run_migrations(engine)
-    assert current_revision(engine) == "0009"
+    assert current_revision(engine) == "0012"
     with engine.connect() as conn:
         assert conn.execute(text("SELECT count(*) FROM task_assignments")).scalar() == 1
         assert conn.execute(text("SELECT count(*) FROM messages")).scalar() == 1
@@ -178,3 +178,168 @@ def test_upgrade_0006_keeps_projects_and_enables_worktrees(tmp_path: Path) -> No
         assert conn.execute(text("SELECT name, use_worktrees FROM projects")).one() == ("P", 1)
         assert conn.execute(text("SELECT count(*) FROM approvals")).scalar() == 0
         assert conn.execute(text("SELECT count(*) FROM task_worktrees")).scalar() == 0
+
+
+# --- R6 / ADR 0026: Ausführungsversuche und höchstens ein aktiver Lauf je Aufgabe ---
+
+_NOW = "2026-12-13 08:00:00+00:00"
+
+
+def _engine_at_0009(tmp_path: Path):  # type: ignore[no-untyped-def]
+    from alembic import command
+
+    from aicc.db import alembic_config
+
+    engine = make_engine(f"sqlite:///{tmp_path / 'm.db'}")
+    command.upgrade(alembic_config(engine), "0009")
+    return engine
+
+
+def _insert_task(conn, task_id: str) -> None:  # type: ignore[no-untyped-def]
+    from sqlalchemy import text
+
+    if conn.execute(text("SELECT count(*) FROM agents WHERE id='a1'")).scalar() == 0:
+        conn.execute(
+            text(
+                "INSERT INTO agents (id,name,provider,adapter_type,kind,enabled,status,capabilities,"
+                "permissions,config,created_at,updated_at) "
+                "VALUES ('a1','A','p','cli','local',1,'offline','[]','[]','{}',:n,:n)"
+            ),
+            {"n": _NOW},
+        )
+    conn.execute(
+        text(
+            "INSERT INTO tasks (id,title,description,category,risk_level,priority,status,"
+            "created_by_kind,responsible_agent_id,created_at,updated_at,version) "
+            "VALUES (:id,'T','','other','low','normal','assigned','user','a1',:n,:n,1)"
+        ),
+        {"id": task_id, "n": _NOW},
+    )
+
+
+def _insert_run(conn, run_id: str, task_id: str, status: str) -> None:  # type: ignore[no-untyped-def]
+    from sqlalchemy import text
+
+    conn.execute(
+        text(
+            "INSERT INTO runs (id,task_id,agent_id,status,started_by_kind,working_directory,command,"
+            "output_lines,created_at) VALUES (:id,:t,'a1',:s,'user','.','[]',0,:n)"
+        ),
+        {"id": run_id, "t": task_id, "s": status, "n": _NOW},
+    )
+
+
+def _columns(engine, table: str) -> set[str]:  # type: ignore[no-untyped-def]
+    with engine.connect() as conn:
+        return {row[1] for row in conn.exec_driver_sql(f"PRAGMA table_info({table})")}
+
+
+def _index_sql(engine) -> str | None:  # type: ignore[no-untyped-def]
+    with engine.connect() as conn:
+        return conn.exec_driver_sql(
+            "SELECT sql FROM sqlite_master WHERE type='index' AND name='uq_runs_task_id_active'"
+        ).scalar()
+
+
+def test_0010_backfills_attempts_from_run_count(tmp_path: Path) -> None:
+    from sqlalchemy import text
+
+    engine = _engine_at_0009(tmp_path)
+    with engine.begin() as conn:
+        for t in ("t0", "t1", "t2"):
+            _insert_task(conn, t)
+        _insert_run(conn, "r1", "t1", "succeeded")
+        _insert_run(conn, "r2", "t2", "failed")
+        _insert_run(conn, "r3", "t2", "succeeded")
+    run_migrations(engine)
+    assert current_revision(engine) == "0012"
+    with engine.connect() as conn:
+        attempts = dict(conn.execute(text("SELECT id, attempts FROM tasks")).all())
+        assert attempts == {"t0": 0, "t1": 1, "t2": 2}
+        assert conn.execute(text("SELECT count(*) FROM runs WHERE failure_kind IS NOT NULL")).scalar() == 0
+
+
+def test_0010_aborts_on_duplicate_active_runs_and_leaves_db_at_0009(tmp_path: Path) -> None:
+    import pytest
+    from sqlalchemy import text
+
+    engine = _engine_at_0009(tmp_path)
+    with engine.begin() as conn:
+        _insert_task(conn, "t1")
+        _insert_run(conn, "r1", "t1", "running")
+        _insert_run(conn, "r2", "t1", "queued")
+    with pytest.raises(RuntimeError, match="Migration 0010 abgebrochen"):
+        run_migrations(engine)
+    assert current_revision(engine) == "0009"
+    assert "attempts" not in _columns(engine, "tasks")
+    assert "failure_kind" not in _columns(engine, "runs")
+    assert _index_sql(engine) is None
+    with engine.connect() as conn:
+        assert conn.execute(text("SELECT count(*) FROM runs")).scalar() == 2  # Daten unverändert
+
+
+def test_0010_active_index_has_exact_where_clause(tmp_path: Path) -> None:
+    from aicc.domain.enums import ACTIVE_RUN_STATES
+
+    engine = make_engine(f"sqlite:///{tmp_path / 'm.db'}")
+    run_migrations(engine)
+    sql = _index_sql(engine)
+    assert sql is not None
+    assert sql.startswith("CREATE UNIQUE INDEX")
+    states = ", ".join(f"'{s.value}'" for s in sorted(ACTIVE_RUN_STATES, key=lambda s: s.value))
+    assert sql.endswith(f"ON runs (task_id) WHERE status IN ({states})"), sql
+
+
+def test_0010_index_allows_only_one_active_run_per_task(tmp_path: Path) -> None:
+    import pytest
+    from sqlalchemy.exc import IntegrityError
+
+    engine = make_engine(f"sqlite:///{tmp_path / 'm.db'}")
+    run_migrations(engine)
+    with engine.begin() as conn:
+        _insert_task(conn, "t1")
+        _insert_task(conn, "t2")
+        _insert_run(conn, "r1", "t1", "succeeded")
+        _insert_run(conn, "r2", "t1", "failed")
+        _insert_run(conn, "r3", "t1", "running")
+        _insert_run(conn, "r4", "t2", "queued")  # andere Aufgabe, gleicher Agent: erlaubt
+    with pytest.raises(IntegrityError, match="UNIQUE constraint failed"), engine.begin() as conn:
+        _insert_run(conn, "r5", "t1", "queued")
+
+
+def test_0010_downgrade_and_upgrade_again_keep_data(tmp_path: Path) -> None:
+    from alembic import command
+    from sqlalchemy import text
+
+    from aicc.db import alembic_config
+
+    engine = _engine_at_0009(tmp_path)
+    with engine.begin() as conn:
+        _insert_task(conn, "t1")
+        _insert_run(conn, "r1", "t1", "succeeded")
+    run_migrations(engine)
+    command.downgrade(alembic_config(engine), "0009")
+    assert current_revision(engine) == "0009"
+    assert "attempts" not in _columns(engine, "tasks")
+    assert "failure_kind" not in _columns(engine, "runs")
+    assert _index_sql(engine) is None
+    run_migrations(engine)
+    assert current_revision(engine) == "0012"
+    assert _index_sql(engine) is not None
+    with engine.connect() as conn:
+        assert conn.execute(text("SELECT attempts FROM tasks WHERE id='t1'")).scalar() == 1
+        assert conn.execute(text("SELECT count(*) FROM runs")).scalar() == 1
+        assert conn.exec_driver_sql("PRAGMA foreign_key_check").all() == []
+
+
+def test_run_failure_kind_is_validated_centrally() -> None:
+    import pytest
+
+    from aicc.domain.enums import FailureKind
+    from aicc.models import Run
+
+    assert Run(failure_kind=None).failure_kind is None
+    for kind in FailureKind:
+        assert Run(failure_kind=kind.value).failure_kind == kind.value
+    with pytest.raises(ValueError, match="Unbekannte Fehlerart"):
+        Run(failure_kind="gibt_es_nicht")

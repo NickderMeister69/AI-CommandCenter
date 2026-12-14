@@ -13,13 +13,15 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from aicc.adapters.base import AdapterConfigError, RunRequest
 from aicc.adapters.claude_code import ClaudeCodeAdapter, StreamJsonParser, tools_for
 from aicc.domain.enums import ObservedStatus
-from aicc.models import ClaudeProfile, ObservedSession, utcnow
+from aicc.models import ClaudeProfile, Event, ObservedSession, Run, Task, utcnow
 from aicc.runner.process import ProcessOutcome
+from aicc.services import attempts
 from tests.test_runner import _project, _task, _wait_run
 
 FAKE = str(Path(__file__).with_name("fake_claude.py"))
@@ -290,6 +292,29 @@ def test_run_can_be_cancelled(client: TestClient, tmp_path: Path, monkeypatch: p
         time.sleep(0.05)
     assert client.post(f"/api/runs/{run_id}/cancel").status_code == 202
     assert _wait_run(client, run_id)["status"] == "cancelled"
+
+
+def test_cli_api_retries_stay_within_one_run(
+    client: TestClient, session: Session, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """CLI-interne API-Wiederholungen sind Teil eines Laufs, kein neuer Runner-Versuch (ADR 0026/0028)."""
+    monkeypatch.setenv("FAKE_CLAUDE_MODE", "api_retry")
+    agent = _agent(client, ["fs.read"])
+    task = _task(client, _project(client, tmp_path), agent)
+    run = _wait_run(client, client.post(f"/api/tasks/{task['id']}/runs").json()["id"])
+    assert run["status"] == "succeeded", run
+    lines = client.get(f"/api/runs/{run['id']}/log").json()["lines"]
+    assert [x for x in lines if x.startswith("… API-Wiederholung")] == [
+        "… API-Wiederholung 1/10 (overloaded)",
+        "… API-Wiederholung 2/10 (overloaded)",
+    ]
+    session.expire_all()
+    assert session.scalar(select(func.count(Run.id)).where(Run.task_id == task["id"])) == 1
+    task_row = session.get(Task, task["id"])
+    assert task_row is not None and task_row.attempts == 1
+    assert attempts.round_attempts(session, task["id"]) == 1
+    retries = select(func.count(Event.id)).where(Event.task_id == task["id"], Event.type == "run.retry")
+    assert session.scalar(retries) == 0
 
 
 def test_project_is_required(client: TestClient) -> None:

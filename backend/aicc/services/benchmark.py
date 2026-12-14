@@ -27,7 +27,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import ColumnElement, Select, and_, or_, select
 from sqlalchemy.orm import Session
 
 from aicc.adapters import registry
@@ -38,12 +38,14 @@ from aicc.domain.enums import (
     CheckKind,
     CheckStatus,
     LevelSource,
+    ProjectStatus,
     ReleaseLevel,
     RiskLevel,
     RunStatus,
     TaskCategory,
     TaskStatus,
 )
+from aicc.domain.paths import path_key
 from aicc.domain.task_state import can_transition
 from aicc.models import (
     Agent,
@@ -287,6 +289,7 @@ def start(
                     risk_level=RiskLevel.LOW,
                     project_id=project.id if project else None,
                 ),
+                allow_archived_project=True,  # Benchmark-Projekte sind archiviert (ADR 0029)
             )
             tasks.assign(
                 session, task.id, AssignmentCreate(agent_id=agent.id, reason=f"Benchmark {bench.id}")
@@ -322,11 +325,26 @@ def start(
 
 
 def _work_project(session: Session, work_root: Path, bench: BenchmarkTask) -> Project:
-    """Eigener Arbeitsordner je Benchmark-Aufgabe; wird vor jedem Lauf auf den Ausgangszustand gesetzt."""
+    """Eigener Arbeitsordner je Benchmark-Aufgabe; wird vor jedem Lauf auf den Ausgangszustand gesetzt.
+
+    Das Projekt ist archiviert (ADR 0029): normale Aufgaben und Läufe sind dort gesperrt, beobachtete
+    Sitzungen werden ihm nicht zugeordnet. Nur Benchmark-Läufe haben die Ausnahme.
+    """
     name = f"Benchmark {bench.id}"
+    path = work_root / bench.id.replace("/", "__")
     project = session.scalar(select(Project).where(Project.name == name))
+    if project is not None and not project.benchmark:
+        # Der Name allein macht kein Arbeitsprojekt (P3-7). Übernommen wird nur ein Projekt in genau
+        # diesem Arbeitsordner (etwa nach einem Abbruch vor dem ersten Durchgang); ein Ordner gehört
+        # höchstens einem Projekt.
+        if path_key(project.path) != path_key(str(path)):
+            raise ConflictError(
+                f"Projektname „{name}“ ist schon von einem anderen Projekt belegt – "
+                "der Benchmark verwendet ihn für sein Arbeitsprojekt."
+            )
+        project.benchmark = True
+        session.commit()
     if project is None:
-        path = work_root / bench.id.replace("/", "__")
         path.mkdir(parents=True, exist_ok=True)
         project = Project(
             name=name,
@@ -334,8 +352,16 @@ def _work_project(session: Session, work_root: Path, bench: BenchmarkTask) -> Pr
             description="Vom Benchmark verwaltet – Inhalt wird vor jedem Lauf zurückgesetzt.",
             check_commands=[],
             use_worktrees=False,
+            status=ProjectStatus.ARCHIVED,
+            benchmark=True,  # gesetzt im selben Commit, in dem das Projekt entsteht
         )
         session.add(project)
+        session.commit()
+    elif project.status is not ProjectStatus.ARCHIVED:  # vor ADR 0029 aktiv angelegt
+        project.status = ProjectStatus.ARCHIVED
+        events.record(
+            session, "project.archived", actor_kind=ActorKind.SYSTEM, data={"project_id": project.id}
+        )
         session.commit()
     return project
 
@@ -380,7 +406,7 @@ def advance(session: Session, runner: RunManager) -> None:
                 continue  # gleicher Arbeitsordner wird gerade von einem anderen Agenten benutzt
             try:
                 _reset_workdir(row)
-                runner.start_run(session, row.task_id)
+                runner.start_run(session, row.task_id, benchmark=True)
                 started.add(row.agent_id)
             except ConflictError as exc:
                 session.rollback()
@@ -499,23 +525,47 @@ def stats(session: Session, agent_id: str, category: TaskCategory) -> tuple[int,
     return sum(1 for s in statuses if s is BenchmarkStatus.PASSED), len(statuses)
 
 
-def _real_failures(session: Session, agent_id: str, category: TaskCategory) -> tuple[int, int]:
-    """Gescheiterte unter den letzten DEMOTE_WINDOW abgeschlossenen echten (Nicht-Benchmark-)Aufgaben."""
-    bench_tasks = select(BenchmarkRun.task_id)
-    finished = list(
-        session.scalars(
-            select(Task.status)
-            .where(
-                Task.responsible_agent_id == agent_id,
-                Task.category == category,
-                Task.status.in_([TaskStatus.SUCCEEDED, TaskStatus.FAILED]),
-                Task.id.not_in(bench_tasks),
-            )
-            .order_by(Task.completed_at.desc())
-            .limit(DEMOTE_WINDOW)
-        )
+def _ever_failed() -> Select[str | None]:
+    """Aufgaben, die jemals „fehlgeschlagen“ erreicht haben (Ereignisse werden nie gelöscht, ADR 0028)."""
+    failed = TaskStatus.FAILED.value
+    # „from“ deckt auch Aufgaben ab, deren FAILED nicht über apply_status gesetzt wurde (Altbestand)
+    return select(Event.task_id).where(
+        Event.type == "task.status_changed",
+        or_(Event.data["to"].as_string() == failed, Event.data["from"].as_string() == failed),
     )
-    return sum(1 for s in finished if s is TaskStatus.FAILED), len(finished)
+
+
+def _finished_for_rating() -> ColumnElement[bool]:
+    """Abgeschlossene Aufgaben für die Bewertung: erfolgreich, gescheitert oder nach Scheitern abgebrochen.
+
+    Ein abgebrochener Fehlschlag bleibt ein Fehlschlag (ADR 0027) – auch wenn zwischen Scheitern und Abbruch
+    neu geplant wurde (ADR 0028). Erkannt an den Ereignissen, nicht an attempts.
+    """
+    return or_(
+        Task.status.in_([TaskStatus.SUCCEEDED, TaskStatus.FAILED]),
+        and_(Task.status == TaskStatus.CANCELLED, Task.id.in_(_ever_failed())),
+    )
+
+
+def _real_failures(session: Session, agent_id: str, category: TaskCategory) -> tuple[int, int]:
+    """Gescheiterte unter den letzten DEMOTE_WINDOW abgeschlossenen echten (Nicht-Benchmark-)Aufgaben.
+
+    Gescheitert = nicht erfolgreich oder jemals „fehlgeschlagen“, auch nach FAILED → PLANNED und späterem
+    Erfolg (ADR 0028, Punkt 6). Benchmark-Aufgaben zählen nie mit.
+    """
+    bench_tasks = select(BenchmarkRun.task_id)
+    finished = session.execute(
+        select(Task.status, Task.id.in_(_ever_failed()))
+        .where(
+            Task.responsible_agent_id == agent_id,
+            Task.category == category,
+            _finished_for_rating(),
+            Task.id.not_in(bench_tasks),
+        )
+        .order_by(Task.completed_at.desc())
+        .limit(DEMOTE_WINDOW)
+    ).all()
+    return sum(1 for status, ever in finished if ever or status is not TaskStatus.SUCCEEDED), len(finished)
 
 
 def corrections(session: Session, agent_id: str, category: TaskCategory) -> tuple[int, int]:
@@ -525,7 +575,7 @@ def corrections(session: Session, agent_id: str, category: TaskCategory) -> tupl
             select(Task.id).where(
                 Task.responsible_agent_id == agent_id,
                 Task.category == category,
-                Task.status.in_([TaskStatus.SUCCEEDED, TaskStatus.FAILED]),
+                _finished_for_rating(),
                 Task.id.not_in(select(BenchmarkRun.task_id)),
             )
         )

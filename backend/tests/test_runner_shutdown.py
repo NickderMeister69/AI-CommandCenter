@@ -103,5 +103,22 @@ def test_shutdown_cancels_running_run_and_starts_no_follow_up(client: TestClient
 
     assert runner.shutdown(timeout=15) == []
     run = _wait_run(client, run_id)
-    assert run["status"] == "cancelled"  # abgebrochen, nicht erfolgreich
+    # ADR 0028: Herunterfahren ist kein Benutzerabbruch und kein Agentenfehler, sondern „unterbrochen“
+    assert run["status"] == "interrupted"  # nicht erfolgreich und nicht „abgebrochen“
+    assert client.get(f"/api/tasks/{task['id']}").json()["status"] == "blocked"
     assert follow_ups == []  # keine Folgeläufe während des Herunterfahrens
+
+
+def test_user_cancel_before_shutdown_stays_cancelled(client: TestClient, tmp_path: Path) -> None:
+    marker = tmp_path / "gestartet.txt"
+    code = f"import time; open(r'{marker}', 'w').write('x'); print('läuft', flush=True); time.sleep(60)"
+    task = _task(client, _project(client, tmp_path), _cli_agent(client, code))
+    runner: RunManager = client.app.state.runner  # type: ignore[attr-defined]
+    run_id = client.post(f"/api/tasks/{task['id']}/runs").json()["id"]
+    deadline = time.monotonic() + 15
+    while not marker.exists() and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert client.post(f"/api/runs/{run_id}/cancel").status_code == 202
+    assert runner.shutdown(timeout=15) == []
+    assert _wait_run(client, run_id)["status"] == "cancelled"
+    assert client.get(f"/api/tasks/{task['id']}").json()["status"] == "waiting"

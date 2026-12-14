@@ -31,6 +31,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from aicc.domain.enums import ActorKind, CaptureLevel, ObservedStatus, ObservedToolStatus
+from aicc.domain.paths import is_inside, path_key
 from aicc.domain.secrets_guard import redact
 from aicc.domain.session_state import STALE_AFTER as STALE_AFTER
 from aicc.models import (
@@ -588,3 +589,25 @@ def project_of(cwd: str | None, projects: list[tuple[str, str]]) -> str | None:
         if inside and (best is None or len(root) > best[0]):
             best = (len(root), name)
     return best[1] if best else None
+
+
+def match_project(
+    cwd: str | None, worktrees: list[tuple[str, str | None]], roots: list[tuple[str, str | None]]
+) -> str | None:
+    """Projekt-ID für cwd (ADR 0029); Listen aus (path_key, project_id), None = archiviertes Projekt.
+
+    Worktrees zuerst (sie liegen oft außerhalb der Projektordner), dann der tiefste Projektordner.
+    Ein Treffer bei einem archivierten Projekt ergibt None: die Sitzung bleibt „nicht zugeordnet“.
+    Nur Anzeige – beobachtete Sitzungen bleiben observe-only.
+    """
+    if not cwd:
+        return None
+    here = path_key(cwd)
+    for candidates in (worktrees, roots):
+        best: tuple[int, str | None] | None = None
+        for key, project_id in candidates:
+            if is_inside(here, key) and (best is None or len(key) > best[0]):
+                best = (len(key), project_id)
+        if best is not None:
+            return best[1]
+    return None

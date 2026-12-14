@@ -37,3 +37,7 @@ Thumbs.db
 
 # Gebauter Starter (scripts/build-exe.ps1)
 /AI Command Center.exe
+
+# Lokale Arbeitsdateien (Screenshots, Prompt-Entwürfe) – Repository ist öffentlich
+/Claude outputs/
+/prompt*.txt

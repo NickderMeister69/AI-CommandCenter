@@ -143,6 +143,21 @@ class RunStatus(StrEnum):
 ACTIVE_RUN_STATES = frozenset({RunStatus.QUEUED, RunStatus.RUNNING})
 
 
+class FailureKind(StrEnum):
+    """Art des Fehlschlags eines Laufs (ADR 0026); Zuordnung und Wiederholbarkeit: ADR 0028.
+
+    Gespeichert als einfacher String; geprüft zentral in `Run.failure_kind` (models.py).
+    Neue Werte nur hier ergänzen – keine Migration nötig.
+    """
+
+    SPAWN_FAILED = "spawn_failed"  # Programm konnte nicht gestartet werden
+    EXIT_NONZERO = "exit_nonzero"
+    TIMED_OUT = "timed_out"
+    INTERRUPTED = "interrupted"
+    INTERNAL_ERROR = "internal_error"
+    CANCELLED = "cancelled"
+
+
 class ObservedStatus(StrEnum):
     """Zustand einer beobachteten (nicht vom Command Center gesteuerten) Sitzung bzw. eines Agenten darin."""
 
@@ -175,6 +190,11 @@ class MeasurementQuality(StrEnum):
     CALCULATED = "calculated"  # aus gemessenen/gemeldeten Werten berechnet
     ESTIMATED = "estimated"  # geschätzt
     UNAVAILABLE = "unavailable"  # nicht verfügbar
+
+
+class ProjectStatus(StrEnum):
+    ACTIVE = "active"  # normale Arbeit möglich
+    ARCHIVED = "archived"  # keine neuen Aufgaben oder Läufe, ordnet keine Sitzungen zu (ADR 0029)
 
 
 class WorktreeStatus(StrEnum):

@@ -71,3 +71,21 @@ def test_gate_ignores_optional_failed_check() -> None:
 def test_gate_blocks_on_open_dependencies() -> None:
     r = evaluate_gate(risk=RiskLevel.LOW, result_text="ok", checks=[], open_dependencies=2)
     assert not r.passed
+
+
+def test_transition_table_only_adds_failed_to_cancelled() -> None:
+    """ADR 0027 ergänzt genau FAILED → CANCELLED; alle anderen Übergänge bleiben wie zuvor."""
+    s = TaskStatus
+    expected = {
+        s.NEW: {s.PLANNED, s.WAITING, s.ASSIGNED, s.CANCELLED},
+        s.PLANNED: {s.WAITING, s.ASSIGNED, s.CANCELLED},
+        s.WAITING: {s.PLANNED, s.ASSIGNED, s.CANCELLED},
+        s.ASSIGNED: {s.IN_PROGRESS, s.WAITING, s.PLANNED, s.CANCELLED},
+        s.IN_PROGRESS: {s.BLOCKED, s.WAITING, s.IN_REVIEW, s.FAILED, s.CANCELLED},
+        s.BLOCKED: {s.IN_PROGRESS, s.FAILED, s.CANCELLED},
+        s.IN_REVIEW: {s.SUCCEEDED, s.IN_PROGRESS, s.FAILED, s.CANCELLED},
+        s.FAILED: {s.PLANNED, s.CANCELLED},
+        s.SUCCEEDED: set(),
+        s.CANCELLED: set(),
+    }
+    assert {k: set(v) for k, v in ALLOWED_TRANSITIONS.items()} == expected

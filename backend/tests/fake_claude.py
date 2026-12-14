@@ -6,7 +6,8 @@ stream-json`` mit den Ereignissen system/init, assistant, user, result.
 
 Steuerung über Umgebungsvariablen:
 - FAKE_CLAUDE_LOG: Datei, in die Argumente, stdin und CLAUDE_CONFIG_DIR als JSON geschrieben werden
-- FAKE_CLAUDE_MODE: success (Standard) | error | noresult | slow | logged_out
+- FAKE_CLAUDE_MODE: success (Standard) | error | noresult | slow | logged_out | api_retry
+  (api_retry: zwei CLI-interne API-Wiederholungen, danach Erfolg – alles in einem Prozess)
 """
 
 from __future__ import annotations
@@ -64,6 +65,20 @@ def main() -> int:
             "cwd": os.getcwd(),
         }
     )
+    if mode == "api_retry":
+        for n in (1, 2):
+            emit(
+                {
+                    "type": "system",
+                    "subtype": "api_retry",
+                    "session_id": sid,
+                    "attempt": n,
+                    "max_retries": 10,
+                    "retry_delay_ms": 10,
+                    "error_status": 529,
+                    "error": "overloaded",
+                }
+            )
     print("Hinweis auf stderr, kein JSON", file=sys.stderr, flush=True)
     emit(
         {

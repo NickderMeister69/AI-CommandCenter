@@ -21,6 +21,7 @@ from aicc.domain.enums import (
     MessageType,
     ObservedStatus,
     ObservedToolStatus,
+    ProjectStatus,
     RecipientKind,
     ReleaseLevel,
     RiskLevel,
@@ -106,6 +107,7 @@ class ProjectCreate(BaseModel):
     description: str = Field(default="", max_length=10_000)
     check_commands: list[CheckDefinition] = Field(default_factory=list)
     use_worktrees: bool = True
+    repo_url: str | None = Field(default=None, max_length=1000)
 
 
 class ProjectUpdate(BaseModel):
@@ -113,17 +115,33 @@ class ProjectUpdate(BaseModel):
     description: str | None = Field(default=None, max_length=10_000)
     check_commands: list[CheckDefinition] | None = None
     use_worktrees: bool | None = None
+    repo_url: str | None = Field(default=None, max_length=1000)  # leer oder null = entfernen
+
+
+class ProjectPathCreate(BaseModel):
+    path: str = Field(min_length=1, max_length=1000)
+
+
+class ProjectPathRead(ORMModel):
+    id: int
+    path: str
+    is_primary: bool
+    created_at: datetime
 
 
 class ProjectRead(ORMModel):
     id: str
     name: str
-    path: str
+    path: str  # primärer Arbeitsordner (rückwärtskompatibel); alle Ordner in `paths`
     description: str
     check_commands: list[CheckDefinition]
     use_worktrees: bool = True
+    status: ProjectStatus
+    repo_url: str | None
+    paths: list[ProjectPathRead]
     created_at: datetime
     updated_at: datetime
+    benchmark: bool  # Arbeitsprojekt des Benchmarks: nur lesbar, lässt sich nicht reaktivieren
 
 
 # ------------------------------------------------------------------ Worktrees und Freigaben
@@ -464,6 +482,7 @@ class ObservedSessionRead(ORMModel):
     # Abgeleitet bei der Abfrage, nicht gespeichert (ADR 0025)
     state: SessionStateRead | None = None
     project: str | None = None  # Projekt, in dessen Ordner die Sitzung läuft; None = nicht zugeordnet
+    project_id: str | None = None
 
 
 # ------------------------------------------------------------------ Verbrauch (OpenTelemetry)

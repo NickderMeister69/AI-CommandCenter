@@ -36,7 +36,7 @@ anfangs nur der *bevorzugte* verantwortliche Agent – nicht Teil des Kerns.
 | Adapter | `backend/aicc/adapters` | Einheitliche Schnittstelle + Katalog | 🟡 Prozess-Adapter (allgemeiner CLI-Adapter) und direkter Adapter (Ollama, ADR 0012); anbieterspezifische folgen |
 | Orchestrator-Zugang + MCP-Server | `aicc/services/orchestrator.py`, `aicc/mcp_server.py` | Claude Code legt lokale Agenten an, delegiert, prüft (ADR 0013) | ✅ |
 | Runner | `backend/aicc/runner` | Läufe, Prozessbaum-Abbruch, Timeout, Protokolle, Wiederherstellung, Prüfungsausführung (ADR 0009) | ✅ umgesetzt; Worktrees folgen |
-| Projekte | `backend/aicc/services/projects.py` | Arbeitsordner, Prüfbefehle | ✅ umgesetzt; Git-Anbindung folgt |
+| Projekte | `backend/aicc/services/projects.py` | Arbeitsordner (mehrere, `project_paths`), Prüfbefehle, Archivierung (ADR 0029) | ✅ umgesetzt; Git-Anbindung folgt |
 | API-Schutz | `backend/aicc/api/security.py` | Host-, Origin-, Header-Prüfung | ✅ umgesetzt |
 | Beobachtung | `backend/aicc/services/observe.py`, `hooks_install.py` | Normal gestartete Claude-Code-Sitzungen über HTTP-Hooks (ADR 0010) | ✅ umgesetzt |
 | Verbrauch Claude Code | `backend/aicc/services/telemetry.py` | Tokens, geschätzte Kosten, angemeldetes Konto über OpenTelemetry (OTLP/HTTP-JSON), verknüpft über `session.id`/`agent_id` (ADR 0011) | ✅ umgesetzt |
@@ -118,6 +118,9 @@ Regeln:
   „orchestrator“ durch Ereignisprotokoll und Qualitätsgate. Claude Code darf nur lokale Modelle ohne Rechte
   anlegen. Hook-Meldungen dieser Werkzeuge ergeben die Delegationslinien im Agentennetz
   (`observed_delegations`). Das Projekt ist privat, daher keine Freigabe nötig (O-2).
+- Projektzuordnung beobachteter Sitzungen (ADR 0029, `observe.match_project`): beim Lesen berechnet – zuerst über
+  `task_worktrees`, dann tiefster passender Ordner eines aktiven Projekts; archivierte Projekte ordnen nichts zu.
+  Beobachtete Sitzungen bleiben observe-only.
 - Geplant: Werkzeuge für Agenten selbst (`read_inbox`, `report_finding`, `submit_result`, Token je Lauf), sobald ein
   Agent während eines Laufs Nachrichten empfangen kann.
 - Kontext-Weitergabe: Ein Agent erhält nur Aufgabenbeschreibung, relevante Nachrichten und referenzierte Artefakte –
@@ -133,7 +136,13 @@ new ──► planned ──► assigned ──► in_progress ──► in_revi
  │        │  ▼         │  ▼          ▼  │  ▼          ▼
  └──► waiting ◄────────┘  └─────── blocked   waiting   in_progress (Nacharbeit)
 failed ──► planned (neuer Versuch)      cancelled: aus jedem nicht-terminalen Status
+failed ──► cancelled (nur mit Begründung ≥ 3 Zeichen, nicht für Benchmark-Aufgaben; zählt weiter als Fehlschlag, ADR 0027)
 ```
+
+Versuchslimits (ADR 0028, `services/attempts.py`): je Arbeitsrunde höchstens 3 Runner-Versuche; eine Runde beginnt
+neu nach einer Review-Ablehnung (`in_review → in_progress`) oder nach `failed → planned`. Zeitüberschreitungen lokaler
+Modelle ohne Arbeitsordner werden automatisch mit demselben Agenten wiederholt (`run.retry`); andere Fehler nicht.
+Höchstens 3 Review-Ablehnungen; die dritte setzt die Aufgabe auf `failed`.
 
 - `succeeded` ist nur aus `in_review` erreichbar und nur, wenn das Qualitätsgate besteht.
 - `failed`, `cancelled`, `blocked` verlangen eine Begründung.

@@ -380,3 +380,137 @@ def test_restart_marks_running_run_interrupted(settings: Settings, tmp_path: Pat
         assert "PID 999999" in runs[0]["error"]
         detail = client.get(f"/api/tasks/{task['id']}").json()
         assert detail["status"] == "blocked"  # nie automatisch erfolgreich
+        with client.app.state.session_factory() as s:  # type: ignore[attr-defined]
+            run = s.get(Run, runs[0]["id"])
+            assert run is not None and run.failure_kind == "interrupted"  # weder Abbruch noch Agentenfehler
+
+
+# --- R6 / ADR 0026: Ausführungsversuche ---
+
+
+def _wait_status(client: TestClient, run_id: str, status: str, timeout: float = 15) -> None:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if client.get(f"/api/runs/{run_id}").json()["status"] == status:
+            return
+        time.sleep(0.05)
+    raise AssertionError(f"Lauf erreichte nicht den Status {status}")
+
+
+def _attempts(client: TestClient, task_id: str) -> int:
+    factory = client.app.state.session_factory  # type: ignore[attr-defined]
+    with factory() as s:
+        task = s.get(Task, task_id)
+        assert task is not None
+        return task.attempts
+
+
+def test_count_attempt_keeps_version_and_identity_map(client: TestClient, tmp_path: Path) -> None:
+    # E2 (ADR 0026): Zählen erhöht Task.version nicht, die eigene Sitzung sieht den neuen Wert ohne refresh,
+    # und eine gleichzeitig offene Sitzung mit älterem Stand kann danach ohne Versionskonflikt schreiben.
+    from aicc.runner.manager import _count_attempt
+
+    agent = _cli_agent(client, ECHO)
+    task = _task(client, _project(client, tmp_path), agent)
+    factory = client.app.state.session_factory  # type: ignore[attr-defined]
+    with factory() as a, factory() as b:
+        t_a = a.get(Task, task["id"])
+        t_b = b.get(Task, task["id"])
+        assert t_a is not None and t_b is not None
+        version = t_a.version
+        _count_attempt(a, task["id"])
+        assert t_a.attempts == 1  # Identity Map mitgeführt
+        a.commit()
+        t_b.title = "geändert nach dem Zählen"
+        b.commit()  # kein StaleDataError
+    with factory() as s:
+        t = s.get(Task, task["id"])
+        assert t is not None
+        assert t.attempts == 1
+        assert t.version == version + 1  # nur die Titeländerung zählt als neue Version
+
+
+def test_attempts_count_started_runs(client: TestClient, tmp_path: Path) -> None:
+    agent = _cli_agent(client, ECHO)
+    task = _task(client, _project(client, tmp_path), agent)
+    assert _attempts(client, task["id"]) == 0
+    first = _wait_run(client, client.post(f"/api/tasks/{task['id']}/runs").json()["id"])
+    assert first["status"] == "succeeded"
+    assert _attempts(client, task["id"]) == 1
+    factory = client.app.state.session_factory  # type: ignore[attr-defined]
+    with factory() as s:  # zweiten Lauf ermöglichen (wie nach einer Nachbesserung)
+        t = s.get(Task, task["id"])
+        assert t is not None
+        t.status = t.status.__class__("in_progress")
+        s.commit()
+    second = _wait_run(client, client.post(f"/api/tasks/{task['id']}/runs").json()["id"])
+    assert second["status"] == "succeeded"
+    assert _attempts(client, task["id"]) == 2
+
+
+def test_attempts_count_spawn_failure(client: TestClient, tmp_path: Path) -> None:
+    agent = client.post(
+        "/api/agents",
+        json={
+            "name": "X",
+            "provider": "p",
+            "adapter_type": "cli",
+            "kind": "local",
+            "permissions": ["exec.shell"],
+            "config": {"argv": ["gibt-es-nicht-aicc-123"]},
+        },
+    ).json()
+    task = _task(client, _project(client, tmp_path), agent)
+    run = _wait_run(client, client.post(f"/api/tasks/{task['id']}/runs").json()["id"])
+    assert run["status"] == "failed"
+    assert _attempts(client, task["id"]) == 1  # der Runner hatte den Auftrag übernommen (E1)
+
+
+def test_run_cancelled_while_queued_is_not_an_attempt(settings: Settings, tmp_path: Path) -> None:
+    settings = settings.model_copy(update={"max_parallel_runs": 1})
+    with TestClient(create_app(settings), base_url=BASE_URL, headers=CLIENT_HEADERS) as client:
+        project = _project(client, tmp_path)
+        busy_agent = _cli_agent(client, "import time; print('x', flush=True); time.sleep(20)", name="Belegt")
+        busy = _task(client, project, busy_agent)
+        busy_run = client.post(f"/api/tasks/{busy['id']}/runs").json()["id"]
+        _wait_status(client, busy_run, "running")
+
+        agent = _cli_agent(client, ECHO, name="Wartet")
+        task = _task(client, project, agent)
+        queued = client.post(f"/api/tasks/{task['id']}/runs").json()["id"]
+        assert client.get(f"/api/runs/{queued}").json()["status"] == "queued"  # kein freier Platz
+        client.post(f"/api/runs/{queued}/cancel")
+        client.post(f"/api/runs/{busy_run}/cancel")
+        assert _wait_run(client, queued)["status"] == "cancelled"
+        _wait_run(client, busy_run)
+        assert _attempts(client, task["id"]) == 0
+        assert _attempts(client, busy["id"]) == 1
+
+
+def test_unique_index_turns_race_into_conflict(
+    client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Überholt ein zweiter Start die Vorprüfung, verhindert der Index den zweiten aktiven Lauf (409)."""
+    agent = _cli_agent(client, ECHO)
+    task = _task(client, _project(client, tmp_path), agent)
+    factory = client.app.state.session_factory  # type: ignore[attr-defined]
+    with factory() as s:
+        s.add(
+            Run(
+                task_id=task["id"],
+                agent_id=agent["id"],
+                status="running",
+                started_by_kind="user",
+                working_directory=str(tmp_path),
+                command=["x"],
+            )
+        )
+        s.commit()
+    monkeypatch.setattr("aicc.runner.manager.ACTIVE_RUN_STATES", ())  # Vorprüfung „verpasst“ den Lauf
+    r = client.post(f"/api/tasks/{task['id']}/runs")
+    assert r.status_code == 409, r.text
+    assert "läuft bereits ein Lauf" in r.text
+    with factory() as s:
+        assert len(s.query(Run).filter(Run.task_id == task["id"]).all()) == 1
+        task_row = s.get(Task, task["id"])
+        assert task_row is not None and task_row.attempts == 0

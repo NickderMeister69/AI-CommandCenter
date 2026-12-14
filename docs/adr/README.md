@@ -27,5 +27,9 @@
 | [0023](0023-tageswerte-des-verbrauchs-dauerhaft.md) | Tageswerte des Verbrauchs dauerhaft speichern | angenommen |
 | [0024](0024-sitzung-nach-sessionend-other-fortsetzen.md) | Sitzung nach `SessionEnd` mit Grund „other“ fortsetzen | angenommen |
 | [0025](0025-abgeleitete-sitzungszustaende.md) | Abgeleitete Zustände beobachteter Claude-Code-Sitzungen | angenommen |
+| [0026](0026-ausfuehrungsversuche-und-aktive-laeufe.md) | Ausführungsversuche und höchstens ein aktiver Lauf je Aufgabe | angenommen |
+| [0027](0027-abbruch-fehlgeschlagener-aufgaben.md) | Abbruch fehlgeschlagener Aufgaben (FAILED → CANCELLED) | angenommen |
+| [0028](0028-wiederholung-und-versuchslimits.md) | Fehlerklassen, Versuchslimits und automatische Wiederholung (R7) | angenommen |
+| [0029](0029-projektpfade-und-archivierung.md) | Mehrere Projektordner, Archivierung und Sitzungszuordnung (R9) | angenommen |
 
 Vorlage: Kontext · Entscheidung · Alternativen · Konsequenzen.

@@ -108,8 +108,23 @@ export interface Project {
   description: string;
   check_commands: CheckDefinition[];
   use_worktrees?: boolean;
+  /** ADR 0029; fehlen bei älteren Backends */
+  status?: ProjectStatus;
+  repo_url?: string | null;
+  paths?: ProjectPath[];
   created_at: string;
   updated_at: string;
+  /** Arbeitsprojekt des Benchmarks: bleibt archiviert (nicht reaktivierbar) */
+  benchmark?: boolean;
+}
+
+export type ProjectStatus = "active" | "archived";
+
+export interface ProjectPath {
+  id: number;
+  path: string;
+  is_primary: boolean;
+  created_at: string;
 }
 
 export interface Worktree {
@@ -363,6 +378,7 @@ export interface ObservedSession {
   state?: SessionState | null;
   /** Name des Projekts, in dessen Ordner die Sitzung läuft; null = nicht zugeordnet */
   project?: string | null;
+  project_id?: string | null;
   source: string;
   account_label: string;
   capture: "full" | "metadata";

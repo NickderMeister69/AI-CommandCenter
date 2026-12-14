@@ -307,6 +307,12 @@ def test_folder_agents_get_a_reset_work_folder(client: TestClient, code_bench: P
     assert not leftover.exists() and (work / "tests" / "test_visible.py").is_file()
     assert not (work / "hidden_tests").exists()
     assert run["status"] == "failed"  # die Nachbildung ändert nichts – calc.py bleibt unfertig
+    # ADR 0029: Benchmark-Projekte sind archiviert; nur der Benchmark selbst darf darin laufen
+    assert project["status"] == "archived"
+    assert len(client.get(f"/api/tasks/{task['id']}/runs").json()) >= 1
+    r = client.post("/api/tasks", json={"title": "x", "category": "programming", "project_id": project["id"]})
+    assert r.status_code == 409
+    assert project["id"] not in [p["id"] for p in client.get("/api/projects?status=active").json()]
 
 
 def test_benchmark_task_list(client: TestClient, bench_dir: Path) -> None:
@@ -450,3 +456,115 @@ def test_task_list_hides_benchmark_tasks(client: TestClient, fake: FakeOllama, b
     assert run["status"] == "failed"  # zählt im Dashboard nicht als Problem
     assert run["task_id"] not in {t["id"] for t in client.get("/api/tasks").json()}
     assert run["task_id"] in {t["id"] for t in client.get("/api/tasks?include_benchmark=true").json()}
+
+
+# ------------------------------------------------------------------ FAILED → CANCELLED (ADR 0027)
+def test_failed_benchmark_task_cannot_be_cancelled(
+    client: TestClient, fake: FakeOllama, session: Any
+) -> None:
+    from aicc.domain.enums import BenchmarkStatus, TaskStatus
+    from aicc.models import BenchmarkRun, Task, utcnow
+
+    agent = _agent(client, fake)
+    task = Task(
+        title="b",
+        category=TaskCategory.RESEARCH,
+        created_by_kind="system",
+        status=TaskStatus.FAILED,
+        completed_at=utcnow(),
+    )
+    session.add(task)
+    session.flush()
+    session.add(
+        BenchmarkRun(
+            benchmark_id="research/x",
+            category=TaskCategory.RESEARCH,
+            agent_id=agent["id"],
+            task_id=task.id,
+            fingerprint="f",
+            status=BenchmarkStatus.FAILED,
+        )
+    )
+    session.commit()
+    before = client.get("/api/events", params={"task_id": task.id}).json()
+    r = client.post(
+        f"/api/tasks/{task.id}/transition",
+        json={"to": "cancelled", "reason": "Benchmark verwerfen", "expected_version": task.version},
+    )
+    assert r.status_code == 409, r.text
+    assert "Benchmark" in r.json()["detail"]
+    session.refresh(task)
+    assert task.status is TaskStatus.FAILED
+    assert client.get("/api/events", params={"task_id": task.id}).json() == before
+    # Ohne Begründung zuerst der Benchmark-Schutz, nicht die Begründungsprüfung.
+    r = client.post(
+        f"/api/tasks/{task.id}/transition", json={"to": "cancelled", "expected_version": task.version}
+    )
+    assert r.status_code == 409
+
+
+def test_cancelled_failures_still_demote_and_count(
+    client: TestClient, fake: FakeOllama, session: Any
+) -> None:
+    from aicc.domain.enums import BenchmarkStatus, ReleaseLevel, TaskStatus
+    from aicc.models import BenchmarkRun, Task, utcnow
+
+    agent = _agent(client, fake)
+    cat = TaskCategory.RESEARCH
+    for _ in range(16):
+        task = Task(title="b", category=cat, created_by_kind="system", status=TaskStatus.SUCCEEDED)
+        session.add(task)
+        session.flush()
+        session.add(
+            BenchmarkRun(
+                benchmark_id="research/x",
+                category=cat,
+                agent_id=agent["id"],
+                task_id=task.id,
+                fingerprint="f",
+                status=BenchmarkStatus.PASSED,
+            )
+        )
+    session.commit()
+    assert benchmark.refresh_level(session, agent["id"], cat) is ReleaseLevel.REVIEW
+
+    def real(status: TaskStatus) -> Task:
+        t = Task(
+            title="echt",
+            category=cat,
+            created_by_kind="orchestrator",
+            status=status,
+            responsible_agent_id=agent["id"],
+            completed_at=utcnow(),
+        )
+        session.add(t)
+        session.commit()
+        return t
+
+    failed = [real(TaskStatus.FAILED) for _ in range(3)]
+    real(TaskStatus.SUCCEEDED)
+    # Nie gescheitert, nur abgebrochen: zählt weiterhin nicht zur Bewertung.
+    never_failed = Task(
+        title="echt", category=cat, created_by_kind="orchestrator", responsible_agent_id=agent["id"]
+    )
+    session.add(never_failed)
+    session.commit()
+    r = client.post(
+        f"/api/tasks/{never_failed.id}/transition",
+        json={"to": "cancelled", "reason": "nicht mehr nötig", "expected_version": never_failed.version},
+    )
+    assert r.status_code == 200, r.text
+
+    for t in failed:
+        r = client.post(
+            f"/api/tasks/{t.id}/transition",
+            json={"to": "cancelled", "reason": "Aufgabe hinfällig", "expected_version": t.version},
+        )
+        assert r.status_code == 200, r.text
+    session.expire_all()
+    assert {t.status for t in failed} == {TaskStatus.CANCELLED}
+
+    p = _profile(client, agent["id"], "research")
+    assert (p["real_failed"], p["real_finished"]) == (3, 4)
+    assert p["finished"] == 4  # Basis der Korrekturquote enthält die abgebrochenen Fehlschläge
+    assert benchmark.refresh_level(session, agent["id"], cat) is ReleaseLevel.ASSISTED

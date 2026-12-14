@@ -107,6 +107,7 @@ export interface ProjectCreate {
   description?: string;
   check_commands?: CheckDefinition[];
   use_worktrees?: boolean;
+  repo_url?: string | null;
 }
 
 export interface TaskCreate {
@@ -161,6 +162,11 @@ export const api = {
   projects: () => request<Project[]>("/api/projects"),
   createProject: (body: ProjectCreate) => post<Project>("/api/projects", body),
   updateProject: (id: string, body: Partial<Omit<ProjectCreate, "name">>) => patch<Project>(`/api/projects/${id}`, body),
+  addProjectPath: (id: string, path: string) => post<Project>(`/api/projects/${id}/paths`, { path }),
+  removeProjectPath: (id: string, pathId: number) =>
+    request<Project>(`/api/projects/${id}/paths/${pathId}`, { method: "DELETE" }),
+  archiveProject: (id: string) => post<Project>(`/api/projects/${id}/archive`, {}),
+  reactivateProject: (id: string) => post<Project>(`/api/projects/${id}/reactivate`, {}),
 
   runs: (taskId: string) => request<Run[]>(`/api/tasks/${taskId}/runs`),
   startRun: (taskId: string) => post<Run>(`/api/tasks/${taskId}/runs`, {}),

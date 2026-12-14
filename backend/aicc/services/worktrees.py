@@ -153,16 +153,42 @@ def ensure(session: Session, settings: Settings, task: Task, project: Project) -
         branch=branch,
         base_commit=base,
     )
-    session.add(wt)
-    session.flush()
-    events.record(
-        session,
-        "worktree.created",
-        actor_kind=ActorKind.SYSTEM,
-        task_id=task.id,
-        data={"branch": branch, "path": str(target), "base_commit": base[:12]},
-    )
+    try:
+        session.add(wt)
+        session.flush()
+        events.record(
+            session,
+            "worktree.created",
+            actor_kind=ActorKind.SYSTEM,
+            task_id=task.id,
+            data={"branch": branch, "path": str(target), "base_commit": base[:12]},
+        )
+    except BaseException:
+        # Ordner und Branch hat eben dieser Aufruf angelegt (P2-1); der Aufrufer rollt die Sitzung zurück.
+        remove_unused(wt)
+        raise
     return wt
+
+
+def remove_unused(wt: TaskWorktree) -> None:
+    """Entfernt Ordner und Branch eines Worktrees, den ein gescheiterter Startversuch eben erst angelegt hat.
+
+    Nur für Worktrees aus genau diesem Versuch aufrufen (``ensure`` legt den Branch mit ``-b`` neu an, ein
+    vorhandener Branch lässt ``worktree add`` scheitern). Fehler werden nur protokolliert, damit der
+    ursprüngliche Fehler des Starts sichtbar bleibt.
+    """
+    for args in (
+        ("worktree", "remove", "--force", wt.path),
+        ("worktree", "prune"),
+        ("branch", "-D", wt.branch),
+    ):
+        try:
+            _git(wt.repo_root, *args)
+        except GitError as exc:
+            log.warning(
+                "Verwaister Worktree konnte nicht vollständig entfernt werden",
+                extra={"path": wt.path, "branch": wt.branch, "error": str(exc)},
+            )
 
 
 # ------------------------------------------------------------------ Ansehen

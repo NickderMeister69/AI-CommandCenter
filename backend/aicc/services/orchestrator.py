@@ -33,7 +33,7 @@ from aicc.domain.enums import (
 from aicc.models import Agent, Approval, Message, Project, QualityCheck, Run, Task, TaskWorktree
 from aicc.runner.manager import RunManager
 from aicc.schemas import AgentCreate, AssignmentCreate, CheckReport, TaskCreate, TaskTransition
-from aicc.services import agents, benchmark, messages, tasks, team
+from aicc.services import agents, attempts, benchmark, messages, tasks, team
 from aicc.services.errors import ConflictError, NotFoundError, ValidationFailedError
 
 ORCHESTRATOR_ID = "claude-code"
@@ -193,11 +193,17 @@ def review(session: Session, *, task_id: str, accepted: bool, notes: str) -> tup
     session.refresh(task)
     reasons: list[str] = []
     target = TaskStatus.SUCCEEDED if accepted else TaskStatus.IN_PROGRESS
+    reason = f"Review Claude Code: {notes}"
+    if not accepted and attempts.review_rejections(session, task.id) >= attempts.MAX_REVIEW_REJECTIONS - 1:
+        # Dritte Ablehnung: keine weitere Nacharbeitsrunde (ADR 0028, Punkt 3).
+        target = TaskStatus.FAILED
+        limit = attempts.MAX_REVIEW_REJECTIONS
+        reason = f"Review-Limit {limit}/{limit} erreicht: {notes}"
     try:
         task = tasks.transition(
             session,
             task.id,
-            TaskTransition(to=target, reason=f"Review Claude Code: {notes}", expected_version=task.version),
+            TaskTransition(to=target, reason=reason, expected_version=task.version),
             actor=ORCH,
         )
     except ConflictError as exc:

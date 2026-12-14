@@ -6,6 +6,7 @@ import type {
   MeasurementQuality,
   MessageType,
   ObservedStatus,
+  ProjectStatus,
   RiskLevel,
   RunStatus,
   SessionPhase,
@@ -169,7 +170,7 @@ export const nextStatuses: Record<TaskStatus, TaskStatus[]> = {
   in_progress: ["in_review", "blocked", "waiting", "failed", "cancelled"],
   blocked: ["in_progress", "failed", "cancelled"],
   in_review: ["succeeded", "in_progress", "failed", "cancelled"],
-  failed: ["planned"],
+  failed: ["planned", "cancelled"],
   succeeded: [],
   cancelled: [],
 };
@@ -180,6 +181,11 @@ export function formatTime(iso: string | null): string {
   if (!iso) return "–";
   return new Date(iso).toLocaleString("de-DE", { dateStyle: "short", timeStyle: "medium" });
 }
+
+export const projectStatusLabel: Record<ProjectStatus, string> = {
+  active: "aktiv",
+  archived: "archiviert",
+};
 
 export const observedLabel: Record<ObservedStatus, string> = {
   active: "arbeitet",

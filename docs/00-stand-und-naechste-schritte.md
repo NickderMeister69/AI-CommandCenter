@@ -119,9 +119,30 @@ des Microsoft-Store-Pythons und läuft nach einem Fehler mit den übrigen Schrit
    entscheiden unter gleich geeigneten Agenten (ADR 0021).
    Agent-zu-Agent-Kommunikation (ADR 0019): gemeinsame Oberaufgabe, Rückfragen und Erkenntnisse per Marker,
    automatische Folgeläufe (max. 6 je Oberaufgabe); offen: Zuverlässigkeit der Marker bei echten Modellen belegen.
+5. **R6 – Ausführungsversuche (ADR 0026, Code fertig 2026-12-13):** `tasks.attempts`, `runs.failure_kind`, höchstens
+   ein aktiver Lauf je Aufgabe (Index), Migration 0010 mit Duplikatprüfung. Live-Datenbank migriert (Stand 2026-12-14: Revision 0012).
+6. **R8 – Abbruch fehlgeschlagener Aufgaben (ADR 0027, Code fertig 2026-12-14):** FAILED → CANCELLED nur mit
+   Begründung (≥ 3 Zeichen), nicht für Benchmark-Aufgaben; abgebrochene Fehlschläge zählen weiter in Herabstufung und
+   Korrekturquote (erkannt am Ereignis `failed → cancelled`). Keine Migration.
+7. **R7 – Fehlerklassen und Wiederholung (ADR 0028, Code fertig 2026-12-14):** höchstens 3 Runner-Versuche je
+   Arbeitsrunde (Startfehler zählen mit, Abbrüche und Unterbrechungen nicht; Prüfung unter dem Aktiv-Lauf-Index),
+   automatische Wiederholung nur bei Zeitüberschreitung lokaler Modelle ohne Arbeitsordner und nie für
+   Benchmark-Aufgaben; dritter Agentenfehler → FAILED. Review-Ablehnungen getrennt, höchstens 3 (dritte → FAILED).
+   Neue Runde nach Review-Ablehnung oder FAILED → PLANNED. Herunterfahren → Lauf `interrupted`, Aufgabe BLOCKED
+   (vorher: abgebrochen/WAITING). Echte Aufgaben, die jemals FAILED waren, zählen dauerhaft als Fehlschlag.
+   Keine Migration. Danach R9, R5.
+8. **R9 – Projektordner und Archivierung (ADR 0029, Code fertig 2026-12-14):** Tabelle `project_paths` (mehrere
+   Ordner je Projekt, `path_key` eindeutig in der Datenbank, primärer Eintrag synchron zu `projects.path`),
+   `projects.status` (aktiv/archiviert) und `repo_url`. Archivierte Projekte: keine neuen Aufgaben oder Läufe;
+   Benchmark-Projekte werden archiviert angelegt, nur Benchmark-Läufe dürfen dort starten. Beobachtete Sitzungen
+   werden aktiven Projekten zugeordnet (Worktree zuerst, sonst tiefster Ordner), observe-only. Migration 0011 prüft
+   doppelte Ordner vor jeder Änderung. **Offen:** Live-Migration 0010 + 0011 (nur nach Freigabe und Sicherung).
+   R10/R11 nur vorgedacht.
 
 ## 5. Bekannte Einschränkungen
 
+- Projektordner werden rein textuell verglichen (ADR 0029): symbolische Links und Junctions auf denselben Ordner
+  gelten als verschiedene Ordner.
 - Keine Authentifizierung – deshalb lauscht alles nur auf 127.0.0.1.
 - Durchgesetzt wird bisher nur `exec.shell` (Voraussetzung für CLI-Läufe; lokale Modelle brauchen keine Rechte). Ein CLI-Agent hat die Rechte des
   Benutzerkontos – feinere Grenzen folgen über die Permission-Mechanismen der Agenten-CLIs und Worktrees.

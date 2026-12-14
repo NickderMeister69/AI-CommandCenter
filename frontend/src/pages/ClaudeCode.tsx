@@ -364,7 +364,7 @@ export function ClaudeCode() {
           </button>
         </div>
         <ErrorBox error={accounts.error} />
-        {accounts.data && <AccountsPanel data={accounts.data} projects={projects.data ?? []} onChange={accounts.reload} />}
+        {accounts.data && <AccountsPanel data={accounts.data} projects={(projects.data ?? []).filter((p) => p.status !== "archived")} onChange={accounts.reload} />}
       </section>
     </>
   );

@@ -47,7 +47,7 @@ Vor dem Verteilen `route_task` fragen (ADR 0018), dann `delegate_task` → `get_
 - **Gemma 4B schnell** (gemma3:4b): Zusammenfassen, Umformulieren, Übersetzen, Commit-Nachrichten.
 - **Qwen3.5 9B lokal** (qwen3.5:9b): Dokumentation, kleinere Code-Änderungen, Analysen, Routine.
 - **Qwen lokal** (qwen3:8b): Log- und Fehlermeldungsanalyse.
-- **Sonnet** (Claude Code): einfachere Aufgaben direkt im Projekt (Worktree, Übernahme nur nach Freigabe).
+- **Sonnet** (Claude Code): einfache Code-Aufgaben nach entsprechender Benchmark-Freigabe, direkt im Projekt (Worktree, Übernahme nur nach Freigabe).
 - Architektur, schwierige Fehlersuche und Reviews: selbst erledigen.
 Lokale Modelle können keine Dateien lesen – den nötigen Kontext in die Aufgabe schreiben. Hardware: RTX 4060 (8 GB).
 Diese Rollen sind **vorläufig** (je ein Funktionstest, 08.12.2026): Laut Projektanweisung keine Delegation ohne

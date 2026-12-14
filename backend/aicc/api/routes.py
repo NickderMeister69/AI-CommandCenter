@@ -8,7 +8,7 @@ import gzip
 import json
 import sys
 from collections.abc import Iterator
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -21,7 +21,8 @@ from aicc.adapters import registry
 from aicc.adapters.base import AdapterConfigError
 from aicc.db import current_revision
 from aicc.domain import session_state
-from aicc.domain.enums import ActorKind, ObservedStatus, TaskCategory, TaskStatus
+from aicc.domain.enums import ActorKind, ObservedStatus, ProjectStatus, TaskCategory, TaskStatus
+from aicc.domain.paths import path_key
 from aicc.models import (
     ClaudeProfile,
     ObservedAgent,
@@ -29,8 +30,10 @@ from aicc.models import (
     ObservedSession,
     ObservedToolCall,
     Project,
+    ProjectPath,
     Run,
     Task,
+    TaskWorktree,
     utcnow,
 )
 from aicc.runner.manager import RunManager
@@ -69,6 +72,7 @@ from aicc.schemas import (
     OrchestratorAgentCreate,
     OrchestratorMessageCreate,
     ProjectCreate,
+    ProjectPathCreate,
     ProjectRead,
     ProjectUpdate,
     ReviewRequest,
@@ -309,8 +313,8 @@ def reset_agent_level(agent_id: str, category: TaskCategory, session: SessionDep
 
 # ------------------------------------------------------------------ Projekte
 @router.get("/projects", response_model=list[ProjectRead])
-def list_projects(session: SessionDep) -> list[ProjectRead]:
-    return [ProjectRead.model_validate(p) for p in projects.list_all(session)]
+def list_projects(session: SessionDep, status: ProjectStatus | None = None) -> list[ProjectRead]:
+    return [ProjectRead.model_validate(p) for p in projects.list_all(session, status)]
 
 
 @router.post("/projects", response_model=ProjectRead, status_code=201)
@@ -326,6 +330,28 @@ def get_project(project_id: str, session: SessionDep) -> ProjectRead:
 @router.patch("/projects/{project_id}", response_model=ProjectRead)
 def update_project(project_id: str, payload: ProjectUpdate, session: SessionDep) -> ProjectRead:
     return ProjectRead.model_validate(projects.update(session, project_id, payload))
+
+
+@router.post("/projects/{project_id}/paths", response_model=ProjectRead, status_code=201)
+def add_project_path(project_id: str, payload: ProjectPathCreate, session: SessionDep) -> ProjectRead:
+    projects.add_path(session, project_id, payload)
+    return ProjectRead.model_validate(projects.get(session, project_id))
+
+
+@router.delete("/projects/{project_id}/paths/{path_id}", response_model=ProjectRead)
+def remove_project_path(project_id: str, path_id: int, session: SessionDep) -> ProjectRead:
+    projects.remove_path(session, project_id, path_id)
+    return ProjectRead.model_validate(projects.get(session, project_id))
+
+
+@router.post("/projects/{project_id}/archive", response_model=ProjectRead)
+def archive_project(project_id: str, session: SessionDep) -> ProjectRead:
+    return ProjectRead.model_validate(projects.archive(session, project_id))
+
+
+@router.post("/projects/{project_id}/reactivate", response_model=ProjectRead)
+def reactivate_project(project_id: str, session: SessionDep) -> ProjectRead:
+    return ProjectRead.model_validate(projects.reactivate(session, project_id))
 
 
 # ------------------------------------------------------------------ Aufgaben
@@ -528,12 +554,34 @@ def observe_claude_code(
     return Response(status_code=204)
 
 
-def _project_paths(session: Session) -> list[tuple[str, str]]:
-    return [(p.name, p.path) for p in session.scalars(select(Project))]
+@dataclass(frozen=True)
+class _ProjectIndex:
+    """Zuordnung beobachteter Sitzungen zu Projekten (ADR 0029); archivierte Projekte ordnen nichts zu."""
+
+    names: dict[str, str]
+    worktrees: list[tuple[str, str | None]]
+    roots: list[tuple[str, str | None]]
+
+    def match(self, cwd: str | None) -> tuple[str | None, str | None]:
+        project_id = observe.match_project(cwd, self.worktrees, self.roots)
+        return (self.names[project_id], project_id) if project_id else (None, None)
+
+
+def _project_paths(session: Session) -> _ProjectIndex:
+    active = {p.id: p.name for p in session.scalars(select(Project)) if p.status is ProjectStatus.ACTIVE}
+    roots = [
+        (pp.path_key, pp.project_id if pp.project_id in active else None)
+        for pp in session.scalars(select(ProjectPath))
+    ]
+    worktrees = [
+        (path_key(w.path), w.project_id if w.project_id in active else None)
+        for w in session.scalars(select(TaskWorktree))
+    ]
+    return _ProjectIndex(active, worktrees, roots)
 
 
 def _observed_read(
-    session: Session, obs: ObservedSession, project_paths: list[tuple[str, str]]
+    session: Session, obs: ObservedSession, project_paths: _ProjectIndex
 ) -> ObservedSessionRead:
     agents_rows = list(
         session.scalars(
@@ -545,12 +593,14 @@ def _observed_read(
         .where(ObservedDelegation.session_id == obs.id)
         .order_by(ObservedDelegation.created_at)
     )
+    project_name, project_id = project_paths.match(obs.cwd)
     return ObservedSessionRead.model_validate(obs).model_copy(
         update={
             "agents": [ObservedAgentRead.model_validate(a) for a in agents_rows],
             "delegations": [ObservedDelegationRead.model_validate(d) for d in delegations],
             "state": SessionStateRead.model_validate(asdict(_derived_state(obs, agents_rows))),
-            "project": observe.project_of(obs.cwd, project_paths),
+            "project": project_name,
+            "project_id": project_id,
         }
     )
 

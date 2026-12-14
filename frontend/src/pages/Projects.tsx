@@ -1,8 +1,8 @@
 import { useState, type FormEvent } from "react";
 import { api } from "../api/client";
-import type { CheckDefinition, CheckKind, Project } from "../api/types";
+import type { CheckDefinition, CheckKind, Project, ProjectStatus } from "../api/types";
 import { Badge, buttonCls, Card, Empty, ErrorBox, Field, ghostButtonCls, inputCls, PageHeader } from "../components/ui";
-import { joinCommand, splitCommand } from "../labels";
+import { joinCommand, projectStatusLabel, splitCommand } from "../labels";
 import { useLiveQuery } from "../live";
 
 const KINDS: CheckKind[] = ["test", "build", "lint", "typecheck", "validation", "security", "review"];
@@ -66,6 +66,7 @@ function ProjectForm({ project, onDone }: { project?: Project; onDone: () => voi
   const [path, setPath] = useState(project?.path ?? "");
   const [description, setDescription] = useState(project?.description ?? "");
   const [isolate, setIsolate] = useState(project?.use_worktrees ?? true);
+  const [repoUrl, setRepoUrl] = useState(project?.repo_url ?? "");
   const [rows, setRows] = useState<CheckRow[]>(
     project?.check_commands.map((c) => ({ ...c, command: joinCommand(c.command) })) ?? [emptyRow()],
   );
@@ -78,8 +79,9 @@ function ProjectForm({ project, onDone }: { project?: Project; onDone: () => voi
     setError(null);
     try {
       const check_commands = toDefinitions(rows);
-      if (project) await api.updateProject(project.id, { path, description, check_commands, use_worktrees: isolate });
-      else await api.createProject({ name, path, description, check_commands, use_worktrees: isolate });
+      const fields = { path, description, check_commands, use_worktrees: isolate, repo_url: repoUrl.trim() || null };
+      if (project) await api.updateProject(project.id, fields);
+      else await api.createProject({ name, ...fields });
       onDone();
     } catch (err) {
       setError(err);
@@ -99,6 +101,10 @@ function ProjectForm({ project, onDone }: { project?: Project; onDone: () => voi
             placeholder="C:\Users\…\Projekte\demo" />
         </Field>
       </div>
+      <Field label="Repository-Adresse (optional, ohne Zugangsdaten)">
+        <input className={`${inputCls} font-mono`} value={repoUrl} onChange={(e) => setRepoUrl(e.target.value)}
+          placeholder="https://github.com/…/repo.git" />
+      </Field>
       <Field label="Beschreibung">
         <textarea className={inputCls} rows={2} value={description} onChange={(e) => setDescription(e.target.value)} />
       </Field>
@@ -123,27 +129,94 @@ function ProjectForm({ project, onDone }: { project?: Project; onDone: () => voi
   );
 }
 
+function PathsEditor({ project, onChange }: { project: Project; onChange: () => void }) {
+  const [path, setPath] = useState("");
+  const [error, setError] = useState<unknown>(null);
+  const run = async (action: () => Promise<unknown>) => {
+    setError(null);
+    try {
+      await action();
+      onChange();
+    } catch (err) {
+      setError(err);
+    }
+  };
+  const extra = (project.paths ?? []).filter((p) => !p.is_primary);
+  return (
+    <div className="space-y-1">
+      {extra.map((p) => (
+        <div key={p.id} className="flex items-center gap-2">
+          <span className="font-mono text-xs text-slate-400">{p.path}</span>
+          <button type="button" className={ghostButtonCls} onClick={() => run(() => api.removeProjectPath(project.id, p.id))}>
+            Entfernen
+          </button>
+        </div>
+      ))}
+      <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); void run(async () => { await api.addProjectPath(project.id, path); setPath(""); }); }}>
+        <input className={`${inputCls} font-mono`} value={path} onChange={(e) => setPath(e.target.value)} required
+          aria-label="Weiterer Ordner" placeholder="Weiterer Ordner (absoluter Pfad)" />
+        <button className={ghostButtonCls}>+ Ordner</button>
+      </form>
+      <ErrorBox error={error} />
+    </div>
+  );
+}
+
 export function Projects() {
   const projects = useLiveQuery(api.projects);
   const [editing, setEditing] = useState<string | null>(null);
+  const [filter, setFilter] = useState<ProjectStatus | "all">("active");
+  const [error, setError] = useState<unknown>(null);
+  const shown = (projects.data ?? []).filter((p) => filter === "all" || (p.status ?? "active") === filter);
+  const toggleArchive = async (p: Project) => {
+    setError(null);
+    try {
+      if (p.status === "archived") await api.reactivateProject(p.id);
+      else await api.archiveProject(p.id);
+      projects.reload();
+    } catch (err) {
+      setError(err);
+    }
+  };
 
   return (
     <div className="space-y-6">
       <PageHeader title="Projekte" />
       <ErrorBox error={projects.error} />
+      <ErrorBox error={error} />
       <Card title="Projekte">
+        <label className="mb-2 flex items-center gap-2 text-sm text-slate-400">
+          Anzeigen
+          <select className={inputCls} value={filter} aria-label="Projektstatus"
+            onChange={(e) => setFilter(e.target.value as ProjectStatus | "all")}>
+            <option value="active">{projectStatusLabel.active}</option>
+            <option value="archived">{projectStatusLabel.archived}</option>
+            <option value="all">Alle</option>
+          </select>
+        </label>
         {projects.data?.length === 0 && <Empty>Noch keine Projekte. Ein Projekt legt fest, wo Agenten arbeiten und welche Prüfungen laufen.</Empty>}
         <ul className="divide-y divide-slate-800">
-          {(projects.data ?? []).map((p) => (
+          {projects.data && projects.data.length > 0 && shown.length === 0 && <Empty>Keine Projekte mit diesem Status.</Empty>}
+          {shown.map((p) => (
             <li key={p.id} className="space-y-2 py-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <p className="font-medium">{p.name}</p>
+                  <p className="font-medium">
+                    {p.name} {p.status === "archived" && <Badge>{projectStatusLabel.archived}</Badge>}
+                  </p>
                   <p className="font-mono text-xs text-slate-400">{p.path}</p>
+                  {p.repo_url && <p className="font-mono text-xs text-slate-500">{p.repo_url}</p>}
                 </div>
-                <button className={ghostButtonCls} onClick={() => setEditing(editing === p.id ? null : p.id)}>
-                  {editing === p.id ? "Schließen" : "Bearbeiten"}
-                </button>
+                <div className="flex gap-2">
+                  {!(p.benchmark && p.status === "archived") && (
+                    <button className={ghostButtonCls} onClick={() => void toggleArchive(p)}>
+                      {p.status === "archived" ? "Reaktivieren" : "Archivieren"}
+                    </button>
+                  )}
+                  <button className={ghostButtonCls} onClick={() => setEditing(editing === p.id ? null : p.id)}>
+                    {editing === p.id ? "Schließen" : "Bearbeiten"}
+                  </button>
+                </div>
               </div>
               {p.description && <p className="text-sm text-slate-300">{p.description}</p>}
               <div className="flex flex-wrap gap-2">
@@ -158,7 +231,11 @@ export function Projects() {
                 )}
               </div>
               {editing === p.id && (
-                <div className="rounded border border-slate-800 p-3">
+                <div className="space-y-3 rounded border border-slate-800 p-3">
+                  <fieldset>
+                    <legend className="mb-1 text-sm text-slate-400">Weitere Ordner des Projekts</legend>
+                    <PathsEditor project={p} onChange={projects.reload} />
+                  </fieldset>
                   <ProjectForm project={p} onDone={() => { setEditing(null); projects.reload(); }} />
                 </div>
               )}

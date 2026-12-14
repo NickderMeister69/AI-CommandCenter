@@ -11,16 +11,18 @@ nachvollziehbarer Kommunikation, Qualitätsgate und ehrlichem Verbrauchsmonitori
 
 | Bereich | Stand |
 |---|---|
-| Backend-Kern (FastAPI, SQLite, Migrationen) | ✅ 316 Tests, ruff, mypy strict grün (Linux: Python 3.10/3.12; Windows 11: Python 3.12) |
+| Backend-Kern (FastAPI, SQLite, Migrationen) | ✅ 470 Tests, ruff, mypy strict grün (Linux: Python 3.10/3.12; Windows 11: Python 3.12) |
 | Agentenregister, Aufgaben, Zuweisung mit Begründung | ✅ |
-| Zustandsautomat + risikobasiertes Qualitätsgate | ✅ |
+| Zustandsautomat + risikobasiertes Qualitätsgate | ✅ Abbruch fehlgeschlagener Aufgaben nur mit Begründung, zählt weiter als Fehlschlag (ADR 0027) |
+| Ausführungsversuche je Aufgabe, Fehlerart je Lauf, höchstens ein aktiver Lauf je Aufgabe (ADR 0026) | ✅ Code und Tests (Migration 0010); Live-Datenbank auf 0012 migriert, Anzeige in API/UI noch offen |
+| Versuchslimits, automatische Wiederholung bei Zeitüberschreitung, Review-Limit (ADR 0028) | ✅ Code und Tests, keine Migration |
 | Nachrichten im Aufgabenkontext, Ereignisprotokoll, WebSocket-Livestrom | ✅ |
 | Verbrauchsdaten mit Herkunftskennzeichnung | ✅ Claude Code: Tokens je Sitzung, Agent, Konto, Modell und Tag über OpenTelemetry (ADR 0011); eigene Läufe: noch keine Datenquelle |
-| Frontend: Dashboard, Agentennetz, Claude Code (Sitzungen und Konten), Live Monitor, Aufgaben, Agenten, Projekte, Verbrauch; dunkles, futuristisches Design (Nachtblau, Glasflächen, Leuchtfarben) | ✅ 51 Tests, tsc, ESLint, Build; Browser-Durchläufe gegen echtes Backend (Desktop und Handybreite) |
+| Frontend: Dashboard, Agentennetz, Claude Code (Sitzungen und Konten), Live Monitor, Aufgaben, Agenten, Projekte, Verbrauch; dunkles, futuristisches Design (Nachtblau, Glasflächen, Leuchtfarben) | ✅ 57 Tests, tsc, ESLint, Build; Browser-Durchläufe gegen echtes Backend (Desktop und Handybreite) |
 | **Agentennetz (Mindmap):** „Du“ als leuchtender Kern, jede Sitzung bzw. jeder Command-Center-Agent als Kugel auf einer Umlaufbahn (Farbe = Konto), Worker (Subagenten) bzw. Aufgaben als Kapseln daneben; live animiert, Tokens, Auslastung (60 min) und Tokens/s am Knoten, Details per Klick, Zoomen und Verschieben | ✅ aus den gemeldeten Daten, nichts simuliert; Delegationen von Claude Code als fließende Linien Sitzung → Agent |
 | **Claude Code live:** normal gestartete Claude-Code-Sitzungen (auch zwei Konten) mit Haupt-Agent, Subagenten, Werkzeugen, Freigaben live | ✅ über offizielle HTTP-Hooks (ADR 0010); geschlossene oder abgestürzte Fenster werden über den lokalen Prozess erkannt, sonst nach `AICC_OBSERVE_HEARTBEAT_TIMEOUT_MIN` (ADR 0022); `SessionEnd` mit Grund „other“ endet vorläufig, neue Aktivität setzt die Sitzung fort (ADR 0024); je Sitzung Projekt, Modell, letzte Aktivität und abgeleiteter Zustand (Existiert, Aktiv, Anfrage läuft, Inferenz läuft, Beendet, Veraltet; gemessen oder geschätzt; Schwellwerte 15 min / 12 h, ADR 0025) |
 | **Konten:** angemeldetes Konto (E-Mail) sehen, Standardkonto per Klick wechseln, Claude Code mit Konto starten, Anbindung per Klick einrichten | ✅ über `claude auth status`, `CLAUDE_CONFIG_DIR` (ADR 0011); unter Windows noch ungetestet |
-| Projekte mit Arbeitsordner und Prüfbefehlen | ✅ |
+| Projekte mit Arbeitsordner und Prüfbefehlen; mehrere Ordner je Projekt, Archivierung, optionale Repository-Adresse (ADR 0029) | ✅ ein Ordner gehört zu höchstens einem Projekt (Datenbank-Index); archivierte Projekte erhalten keine neuen Aufgaben oder Läufe (Ausnahme nur Benchmark-Läufe); Arbeitsprojekte des Benchmarks sind dauerhaft gekennzeichnet und nicht reaktivierbar (Migration 0012 archiviert erkannte Alt-Arbeitsprojekte sofort, gemischte Projekte bleiben aktiv); beobachtete Sitzungen werden aktiven Projekten zugeordnet (Worktree zuerst), Migration 0011 und 0012 |
 | Läufe: echte Agentenprozesse mit Live-Ausgabe, Timeout, Abbruch (ganzer Prozessbaum), Wiederherstellung | ✅ (Abbruch unter Windows noch ungetestet) |
 | Automatische Qualitätsprüfungen (System führt Prüfbefehle aus) | ✅ |
 | Schutz der lokalen API vor fremden Webseiten | ✅ |
@@ -121,7 +123,9 @@ Schreibende Anfragen brauchen den Header `X-AICC-Client` (Schutz vor fremden Web
 | PUT/DELETE | `/api/agents/{id}/levels/{kategorie}` | Freigabestufe festlegen (mit Begründung) / Automatik wiederherstellen |
 | GET | `/api/benchmark/tasks` · `/api/benchmark/profiles` | Benchmark-Aufgaben · Stufen und Erfolgsquoten je Agent × Kategorie |
 | GET/POST | `/api/benchmark/runs` | Benchmark-Läufe auflisten / einreihen (Agent, Kategorie, Wiederholungen) |
-| GET/POST | `/api/projects` · GET/PATCH `/api/projects/{id}` | Projekte (Arbeitsordner, Prüfbefehle) |
+| GET/POST | `/api/projects` (`?status=active\|archived`) · GET/PATCH `/api/projects/{id}` | Projekte (Arbeitsordner, Prüfbefehle, Repository-Adresse) |
+| POST/DELETE | `/api/projects/{id}/paths` · `/api/projects/{id}/paths/{path_id}` | weitere Ordner eines Projekts |
+| POST | `/api/projects/{id}/archive` · `/api/projects/{id}/reactivate` | Projekt archivieren bzw. reaktivieren |
 | GET/POST | `/api/tasks` | Aufgaben (Benchmark-Läufe nur mit `?include_benchmark=true`) |
 | GET/PATCH | `/api/tasks/{id}` | Detail inkl. Zuweisungen und Prüfungen / Ändern (mit `expected_version`) |
 | POST | `/api/tasks/{id}/assignments` | Agent zuweisen – Begründung ist Pflicht |

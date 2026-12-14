@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import pytest
 from fastapi.testclient import TestClient
 
 from tests.conftest import make_agent, make_task, transition
@@ -154,3 +155,57 @@ def test_secret_in_description_rejected(client: TestClient) -> None:
 
 def test_progress_unknown_by_default(client: TestClient) -> None:
     assert make_task(client)["progress"] is None
+
+
+def _failed_task(client: TestClient) -> dict:
+    task = _assign(client, make_task(client), make_agent(client))
+    task = transition(client, task, "in_progress")
+    return transition(client, task, "failed", reason="Agent lieferte kein verwertbares Ergebnis")
+
+
+@pytest.mark.parametrize("reason", [None, "", "ab", "  a  ", "   "])
+def test_cancel_failed_task_rejects_short_reason(client: TestClient, reason: str | None) -> None:
+    task = _failed_task(client)
+    r = client.post(
+        f"/api/tasks/{task['id']}/transition",
+        json={"to": "cancelled", "reason": reason, "expected_version": task["version"]},
+    )
+    assert r.status_code == 422, r.text
+    assert "mindestens 3 Zeichen" in r.json()["detail"]
+    after = client.get(f"/api/tasks/{task['id']}").json()
+    assert (after["status"], after["version"]) == ("failed", task["version"])
+    events = client.get("/api/events", params={"task_id": task["id"]}).json()
+    assert not [e for e in events if e["type"] == "task.status_changed" and e["data"]["to"] == "cancelled"]
+
+
+def test_cancel_failed_task_with_reason_records_actor_and_keeps_failure_time(client: TestClient) -> None:
+    task = _failed_task(client)
+    failed_at = task["completed_at"]
+    task = transition(client, task, "cancelled", reason="abc")  # genau die Mindestlänge
+    assert task["status"] == "cancelled"
+    assert task["completed_at"] == failed_at  # Reihenfolge der Herabstufung bleibt (ADR 0027)
+    changes = [
+        e
+        for e in client.get("/api/events", params={"task_id": task["id"]}).json()
+        if e["type"] == "task.status_changed"
+    ]
+    last = max(changes, key=lambda e: e["id"])
+    assert last["actor_kind"] == "user"
+    assert last["data"] == {"from": "failed", "to": "cancelled", "reason": "abc"}
+    # Der frühere Fehlschlag bleibt in der Historie erhalten.
+    assert any(e["data"]["to"] == "failed" for e in changes)
+    # Abgebrochen ist endgültig.
+    r = client.post(
+        f"/api/tasks/{task['id']}/transition",
+        json={"to": "planned", "reason": "nochmal", "expected_version": task["version"]},
+    )
+    assert r.status_code == 409
+
+
+def test_failed_task_can_still_be_replanned_without_cancel_rules(client: TestClient) -> None:
+    task = _failed_task(client)
+    task = transition(client, task, "planned", reason="Neuer Versuch")
+    assert (task["status"], task["completed_at"]) == ("planned", None)
+    # Abbruch aus anderen Status braucht weiterhin keine Mindestlänge über die bisherige Regel hinaus.
+    task = transition(client, task, "cancelled", reason="x")
+    assert task["status"] == "cancelled"

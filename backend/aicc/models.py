@@ -18,13 +18,17 @@ from sqlalchemy import (
     Enum,
     Float,
     ForeignKey,
+    Index,
     Integer,
     String,
     Text,
     UniqueConstraint,
+    event,
+    inspect,
+    text,
 )
 from sqlalchemy.engine import Dialect
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.orm import Mapped, Session, mapped_column, relationship, validates
 from sqlalchemy.types import TypeDecorator
 
 from aicc.db import Base
@@ -38,12 +42,14 @@ from aicc.domain.enums import (
     BenchmarkStatus,
     CheckKind,
     CheckStatus,
+    FailureKind,
     LevelSource,
     MeasurementQuality,
     MessageStatus,
     MessageType,
     ObservedStatus,
     ObservedToolStatus,
+    ProjectStatus,
     RecipientKind,
     ReleaseLevel,
     RiskLevel,
@@ -53,6 +59,7 @@ from aicc.domain.enums import (
     TaskStatus,
     WorktreeStatus,
 )
+from aicc.domain.paths import path_key
 
 
 def utcnow() -> datetime:
@@ -130,8 +137,56 @@ class Project(Base):
     check_commands: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
     # Schreibende Agenten arbeiten in einem eigenen Git-Worktree je Aufgabe (falls Git-Repository)
     use_worktrees: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1")
+    # Archiviert: keine neuen Aufgaben/Läufe (Ausnahme: Benchmark), ordnet keine Sitzungen zu (ADR 0029)
+    status: Mapped[ProjectStatus] = mapped_column(
+        _enum(ProjectStatus, "project_status"), default=ProjectStatus.ACTIVE, server_default="active"
+    )
+    repo_url: Mapped[str | None] = mapped_column(Text)  # nur Anzeige; keine Zugangsdaten
+    # Arbeitsprojekt des Benchmarks: beim Anlegen gesetzt, nie über die API änderbar, nie reaktivierbar
+    benchmark: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
     created_at: Mapped[datetime] = mapped_column(TZDateTime(), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(TZDateTime(), default=utcnow, onupdate=utcnow)
+
+    # `path` bleibt der primäre Pfad; der primäre Eintrag hier wird beim Flush nachgezogen.
+    paths: Mapped[list[ProjectPath]] = relationship(
+        back_populates="project",
+        cascade="all, delete-orphan",
+        order_by=lambda: (ProjectPath.is_primary.desc(), ProjectPath.id),
+    )
+
+
+class ProjectPath(Base):
+    """Ordner eines Projekts; genau einer ist primär (= projects.path). Schlüssel global eindeutig."""
+
+    __tablename__ = "project_paths"
+    __table_args__ = (
+        Index("uq_project_paths_primary", "project_id", unique=True, sqlite_where=text("is_primary = 1")),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
+    path: Mapped[str] = mapped_column(Text)
+    path_key: Mapped[str] = mapped_column(Text, unique=True)  # domain.paths.path_key(path)
+    is_primary: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+    created_at: Mapped[datetime] = mapped_column(TZDateTime(), default=utcnow)
+
+    project: Mapped[Project] = relationship(back_populates="paths")
+
+
+@event.listens_for(Session, "before_flush")
+def _sync_primary_path(session: Session, _ctx: object, _instances: object) -> None:
+    """Hält projects.path und den primären project_paths-Eintrag synchron – für jeden Schreiber."""
+    for obj in [*session.new, *session.dirty]:
+        if not isinstance(obj, Project) or obj in session.deleted:
+            continue
+        if obj not in session.new and not inspect(obj).attrs.path.history.has_changes():
+            continue
+        key = path_key(obj.path)
+        primary = next((p for p in obj.paths if p.is_primary), None)
+        if primary is None:
+            obj.paths.append(ProjectPath(path=obj.path, path_key=key, is_primary=True))
+        elif primary.path != obj.path:
+            primary.path, primary.path_key = obj.path, key
 
 
 class Task(Base):
@@ -158,6 +213,9 @@ class Task(Base):
     # None = Fortschritt unbekannt (kein Agent liefert Fortschrittsdaten). Nie raten.
     progress: Mapped[int | None] = mapped_column(Integer)
     result: Mapped[str | None] = mapped_column(Text)
+    # Gestartete Ausführungsversuche (QUEUED → RUNNING im Runner, ADR 0026). Nur das System schreibt ihn –
+    # atomar per SQL, ohne `version` zu erhöhen. Kein Nachweis eines Fehlschlags.
+    attempts: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     created_at: Mapped[datetime] = mapped_column(TZDateTime(), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(TZDateTime(), default=utcnow, onupdate=utcnow)
     started_at: Mapped[datetime | None] = mapped_column(TZDateTime())
@@ -263,6 +321,16 @@ class Run(Base):
     """Ein Ausführungsversuch eines Agenten für eine Aufgabe (ein echter Prozess)."""
 
     __tablename__ = "runs"
+    __table_args__ = (
+        # Höchstens ein aktiver Lauf je Aufgabe – auch bei gleichzeitigen Starts (ADR 0026).
+        # Muss ACTIVE_RUN_STATES entsprechen (geprüft in test_migrations.py).
+        Index(
+            "uq_runs_task_id_active",
+            "task_id",
+            unique=True,
+            sqlite_where=text("status IN ('queued', 'running')"),
+        ),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
     task_id: Mapped[str] = mapped_column(ForeignKey("tasks.id", ondelete="CASCADE"), index=True)
@@ -279,6 +347,18 @@ class Run(Base):
     created_at: Mapped[datetime] = mapped_column(TZDateTime(), default=utcnow)
     started_at: Mapped[datetime | None] = mapped_column(TZDateTime())
     ended_at: Mapped[datetime | None] = mapped_column(TZDateTime())
+    # Art des Fehlschlags (FailureKind); None = kein Fehlschlag oder unbekannt (Altdaten). Bewusst String
+    # statt Enum-Spalte: Werteliste wächst mit R7 ohne Migration, geprüft zentral in _check_failure_kind.
+    failure_kind: Mapped[str | None] = mapped_column(String(32))
+
+    @validates("failure_kind")
+    def _check_failure_kind(self, _key: str, value: str | None) -> str | None:
+        if value is None:
+            return None
+        try:
+            return FailureKind(value).value
+        except ValueError:
+            raise ValueError(f"Unbekannte Fehlerart für einen Lauf: {value!r}") from None
 
 
 _Q = MeasurementQuality

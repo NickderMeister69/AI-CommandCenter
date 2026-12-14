@@ -268,11 +268,9 @@ def test_no_worktree_for_read_only_agent_non_git_or_disabled(
     assert _run(client, t2)["working_directory"] == str(plain)
     assert (plain / "neu.txt").exists()
 
-    # Worktrees im Projekt abgeschaltet
-    r = client.post(
-        "/api/projects", json={"name": "Ohne Isolation", "path": str(repo), "use_worktrees": False}
-    )
-    assert r.status_code == 201 and r.json()["use_worktrees"] is False
+    # Worktrees im Projekt abgeschaltet (ein Ordner gehört nur zu einem Projekt – ADR 0029)
+    r = client.patch(f"/api/projects/{project['id']}", json={"use_worktrees": False})
+    assert r.status_code == 200 and r.json()["use_worktrees"] is False
     t3 = _task(client, r.json(), _writer(client))
     assert _run(client, t3)["working_directory"] == str(repo)
 
@@ -314,3 +312,124 @@ def test_subdirectory_project_uses_matching_subdir(client: TestClient, repo: Pat
     wt: dict[str, Any] = client.get(f"/api/tasks/{task['id']}/worktree").json()
     assert run["working_directory"] == str(Path(wt["path"]) / "pkg")
     assert (Path(wt["path"]) / "pkg" / "neu.txt").exists()
+
+
+def test_failed_start_removes_only_its_new_worktree(
+    client: TestClient, repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """P2-1: scheitert der Start nach Anlage des Worktrees, verschwinden Ordner, Branch und Datensätze."""
+    from sqlalchemy import select
+
+    from aicc.models import Run, TaskWorktree
+    from aicc.services import events
+
+    project = _project(client, repo)
+    task = _task(client, project, _writer(client))
+    git(repo, "branch", "fremd")  # vorhandener Branch bleibt unberührt
+    original = events.record
+
+    def failing(session: Any, type_: str, *args: Any, **kw: Any) -> Any:
+        if type_ == "run.queued":
+            raise RuntimeError("Testfehler nach dem Anlegen des Worktrees")
+        return original(session, type_, *args, **kw)
+
+    monkeypatch.setattr(events, "record", failing)
+    with pytest.raises(RuntimeError, match="Testfehler"):
+        client.post(f"/api/tasks/{task['id']}/runs")
+    monkeypatch.setattr(events, "record", original)
+
+    assert git(repo, "branch", "--list", "aicc/*") == ""
+    assert "fremd" in git(repo, "branch", "--list")
+    assert git(repo, "worktree", "list").count("\n") == 0  # nur noch das Hauptverzeichnis
+    with client.app.state.session_factory() as s:  # type: ignore[attr-defined]
+        assert s.scalars(select(Run).where(Run.task_id == task["id"])).all() == []
+        assert s.get(TaskWorktree, task["id"]) is None
+    # Ein neuer Start legt den Worktree sauber wieder an
+    run = _run(client, task)
+    assert run["status"] == "succeeded", run
+    assert client.get(f"/api/tasks/{task['id']}/worktree").json()["status"] == "active"
+
+
+def test_failed_start_keeps_existing_worktree(
+    client: TestClient, repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """P2-1: ein bereits vorhandener Worktree wird bei einem gescheiterten Folgestart nie entfernt."""
+    from aicc.services import events
+
+    project = _project(client, repo)
+    task = _task(client, project, _writer(client))
+    assert _run(client, task)["status"] == "succeeded"
+    wt = client.get(f"/api/tasks/{task['id']}/worktree").json()
+    t = client.get(f"/api/tasks/{task['id']}").json()  # aus der Prüfung zurück in Bearbeitung
+    r = client.post(
+        f"/api/tasks/{task['id']}/transition", json={"to": "in_progress", "expected_version": t["version"]}
+    )
+    assert r.status_code == 200, r.text
+    original = events.record
+
+    def failing(session: Any, type_: str, *args: Any, **kw: Any) -> Any:
+        if type_ == "run.queued":
+            raise RuntimeError("Testfehler")
+        return original(session, type_, *args, **kw)
+
+    monkeypatch.setattr(events, "record", failing)
+    with pytest.raises(RuntimeError):
+        client.post(f"/api/tasks/{task['id']}/runs")
+    monkeypatch.setattr(events, "record", original)
+    assert git(repo, "branch", "--list", wt["branch"]) != ""
+    assert Path(wt["path"]).is_dir()
+    assert client.get(f"/api/tasks/{task['id']}/worktree").json()["status"] == "active"
+
+
+def test_failure_inside_ensure_removes_only_the_new_worktree(
+    client: TestClient, repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """P2-1: scheitert `ensure` nach `git worktree add` (Flush/Ereignis), bleibt nichts verwaist zurück."""
+    from aicc.models import TaskWorktree
+    from aicc.services import events
+
+    project = _project(client, repo)
+    task = _task(client, project, _writer(client))
+    original = events.record
+
+    def failing(session: Any, type_: str, *args: Any, **kw: Any) -> Any:
+        if type_ == "worktree.created":
+            raise RuntimeError("Testfehler in ensure")
+        return original(session, type_, *args, **kw)
+
+    monkeypatch.setattr(events, "record", failing)
+    with pytest.raises(RuntimeError, match="Testfehler in ensure"):
+        client.post(f"/api/tasks/{task['id']}/runs")
+    monkeypatch.setattr(events, "record", original)
+    assert git(repo, "branch", "--list", "aicc/*") == ""
+    assert git(repo, "worktree", "list").count("\n") == 0
+    assert not (repo.parent / "worktrees" / task["id"]).exists()
+    with client.app.state.session_factory() as s:  # type: ignore[attr-defined]
+        assert s.get(TaskWorktree, task["id"]) is None
+
+
+def test_existing_branch_with_same_name_is_never_removed(client: TestClient, repo: Path) -> None:
+    """P2-1: belegt schon ein Branch den Namen, scheitert `-b` – der Branch bleibt unverändert."""
+    project = _project(client, repo)
+    task = _task(client, project, _writer(client))
+    branch = f"aicc/datei-ergaenzen-{task['id'][:8]}"
+    git(repo, "branch", branch)
+    before = git(repo, "rev-parse", branch)
+    r = client.post(f"/api/tasks/{task['id']}/runs")
+    assert r.status_code == 409 and "Worktree" in r.json()["detail"], r.text
+    assert git(repo, "rev-parse", branch) == before
+    assert git(repo, "worktree", "list").count("\n") == 0
+    assert client.get(f"/api/tasks/{task['id']}/worktree").json() is None
+
+
+def test_existing_folder_at_target_is_never_removed(client: TestClient, repo: Path) -> None:
+    """P2-1: liegt am Zielort schon ein fremder Ordner, bleibt er samt Inhalt erhalten."""
+    project = _project(client, repo)
+    task = _task(client, project, _writer(client))
+    target = repo.parent / "worktrees" / task["id"]
+    target.mkdir(parents=True)
+    (target / "fremd.txt").write_text("bleibt\n", encoding="utf-8")
+    r = client.post(f"/api/tasks/{task['id']}/runs")
+    assert r.status_code == 409, r.text
+    assert (target / "fremd.txt").read_text(encoding="utf-8") == "bleibt\n"
+    assert git(repo, "worktree", "list").count("\n") == 0

@@ -22,10 +22,14 @@ ALLOWED_TRANSITIONS: dict[TaskStatus, frozenset[TaskStatus]] = {
     S.IN_PROGRESS: frozenset({S.BLOCKED, S.WAITING, S.IN_REVIEW, S.FAILED, S.CANCELLED}),
     S.BLOCKED: frozenset({S.IN_PROGRESS, S.FAILED, S.CANCELLED}),
     S.IN_REVIEW: frozenset({S.SUCCEEDED, S.IN_PROGRESS, S.FAILED, S.CANCELLED}),
-    S.FAILED: frozenset({S.PLANNED}),  # erneuter Versuch nur über neue Planung
+    # Erneuter Versuch nur über neue Planung; Abbruch eines Fehlschlags nur mit Begründung (ADR 0027).
+    S.FAILED: frozenset({S.PLANNED, S.CANCELLED}),
     S.SUCCEEDED: frozenset(),
     S.CANCELLED: frozenset(),
 }
+
+# Mindestlänge der Begründung für FAILED → CANCELLED (ADR 0027).
+MIN_REASON_CANCEL_FAILED = 3
 
 # Ab diesem Risiko muss mindestens eine verpflichtende Prüfung bestanden sein.
 _RISK_ORDER = [RiskLevel.LOW, RiskLevel.MEDIUM, RiskLevel.HIGH, RiskLevel.CRITICAL]

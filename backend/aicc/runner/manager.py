@@ -7,10 +7,12 @@ Ablauf eines Agentenlaufs:
    schreibt das vollständige Protokoll in eine Datei und meldet die Ausgabe gebündelt als Ereignisse.
 3. Nach dem Ende: Ergebnis = tatsächliche Ausgabe, Nachricht des Agenten an den Orchestrator,
    Verbrauch (Laufzeit gemessen; Tokens/Kosten nur, wenn der Adapter sie liefert), Statuswechsel:
-   Erfolg → „In Prüfung“ (das Qualitätsgate entscheidet), Fehler/Timeout → „Blockiert“,
-   Abbruch → „Wartend“. Ein Lauf schließt eine Aufgabe nie selbst als erfolgreich ab.
+   Erfolg → „In Prüfung“ (das Qualitätsgate entscheidet), Fehler/Timeout → „Blockiert“ (3. Agentenfehler
+   der Arbeitsrunde → „Fehlgeschlagen“), Abbruch → „Wartend“. Ein Lauf schließt eine Aufgabe nie selbst
+   als erfolgreich ab. Fehlerklassen, Versuchslimits und automatische Wiederholung: ADR 0028.
 
-Nach einem Neustart gelten offene Läufe als „unterbrochen“, ihre Aufgaben als „blockiert“.
+Nach einem Neustart oder beim Herunterfahren gelten offene Läufe als „unterbrochen“, ihre Aufgaben als
+„blockiert“.
 """
 
 from __future__ import annotations
@@ -23,7 +25,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any, TypeVar
 
-from sqlalchemy import select
+from sqlalchemy import select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
 from aicc.adapters import registry
@@ -35,15 +38,17 @@ from aicc.domain.enums import (
     AgentStatus,
     CheckKind,
     CheckStatus,
+    FailureKind,
     MeasurementQuality,
     MessageType,
+    ProjectStatus,
     RecipientKind,
     RunStatus,
     TaskStatus,
 )
-from aicc.models import Agent, Message, Project, QualityCheck, Run, Task, utcnow
+from aicc.models import Agent, Message, Project, QualityCheck, Run, Task, TaskWorktree, utcnow
 from aicc.runner.process import ProcessOutcome, ProcessSpec, run_process
-from aicc.services import agents, events, messages, tasks, team, usage, worktrees
+from aicc.services import agents, attempts, events, messages, tasks, team, usage, worktrees
 from aicc.services.errors import ConflictError, NotFoundError
 
 log = logging.getLogger(__name__)
@@ -66,14 +71,30 @@ class RunManager:
         self._threads: dict[str, threading.Thread] = {}
         self._lock = threading.Lock()
         self._closing = False  # gesetzt von shutdown(): keine Nachlauf-Aktionen (= keine neuen Läufe) mehr
+        # Vom Benutzer abgebrochene Läufe: unterscheidet „cancelled“ von „interrupted“ (Herunterfahren).
+        self._user_cancelled: set[str] = set()
         self._runs_dir = Path(settings.runs_dir)
         # Nach jedem abgeschlossenen Lauf mit frischer Sitzung aufgerufen (z. B. Benchmark-Warteschlange).
         self.after_run: list[Callable[[Session], object]] = []
 
     # ------------------------------------------------------------------ öffentliche API
-    def start_run(self, session: Session, task_id: str, *, actor: ActorKind = ActorKind.USER) -> Run:
+    def start_run(
+        self,
+        session: Session,
+        task_id: str,
+        *,
+        actor: ActorKind = ActorKind.USER,
+        retry_of: str | None = None,
+        benchmark: bool = False,
+    ) -> Run:
+        """Startet einen Lauf. `retry_of` (intern): automatische Wiederholung aus „blockiert“ (ADR 0028).
+
+        `benchmark` (intern, nur der Benchmark-Dienst): erlaubt den Start in einem archivierten Projekt,
+        wenn die Aufgabe zu einem Benchmark-Lauf gehört (ADR 0029). Über die API nicht erreichbar.
+        """
         task = tasks.get(session, task_id)
-        if task.status not in _STARTABLE:
+        startable = _STARTABLE | {TaskStatus.BLOCKED} if retry_of else _STARTABLE
+        if task.status not in startable:
             raise ConflictError(
                 "Ein Lauf kann nur bei Status „zugewiesen“ oder „in Bearbeitung“ starten "
                 f"(aktuell: {task.status.value})."
@@ -89,6 +110,13 @@ class RunManager:
         project = session.get(Project, task.project_id) if task.project_id else None
         if project is not None and not os.path.isdir(project.path):
             problems.append(f"Arbeitsordner existiert nicht: {project.path}")
+        # Einzige Ausnahme vom Startverbot archivierter Projekte: interne Benchmark-Läufe (ADR 0029).
+        if (
+            project is not None
+            and project.status is ProjectStatus.ARCHIVED
+            and not (benchmark and attempts.is_benchmark_task(session, task.id))
+        ):
+            problems.append(f"Projekt „{project.name}“ ist archiviert – zuerst reaktivieren.")
         active = session.scalar(
             select(Run.id).where(Run.task_id == task.id, Run.status.in_(ACTIVE_RUN_STATES))
         )
@@ -99,6 +127,19 @@ class RunManager:
         )
         if busy is not None:
             problems.append(f"Agent „{agent.name}“ arbeitet bereits an einem anderen Lauf.")
+        # Prüfung und Anlegen in einer Transaktion; parallele Starts scheitern am Index (ADR 0028, Punkt 5).
+        used = attempts.round_attempts(session, task.id)
+        if used >= attempts.MAX_RUN_ATTEMPTS:
+            # Neu planen geht nur aus „fehlgeschlagen“; blockierte/laufende Aufgaben müssen erst dorthin.
+            hint = (
+                "Aufgabe erst auf „fehlgeschlagen“ setzen, dann neu planen (fehlgeschlagen → geplant), "
+                "oder abbrechen."
+                if task.status in (TaskStatus.BLOCKED, TaskStatus.IN_PROGRESS)
+                else "Aufgabe neu planen (fehlgeschlagen → geplant) oder abbrechen."
+            )
+            problems.append(
+                f"Versuchslimit dieser Arbeitsrunde erreicht ({used}/{attempts.MAX_RUN_ATTEMPTS}). {hint}"
+            )
         if problems:
             raise ConflictError("Lauf kann nicht gestartet werden.", details=problems)
         try:
@@ -106,87 +147,138 @@ class RunManager:
         except (LookupError, AdapterConfigError) as exc:
             raise ConflictError(f"Adapter nicht nutzbar: {exc}") from exc
 
-        workdir = project.path if project is not None else ""
-        if project is not None and needs_folder:
-            # Schreibende Agenten arbeiten in einem eigenen Git-Worktree (ein vorhandener wird weiter genutzt)
-            wt = worktrees.active(session, task.id)
-            if wt is None and worktrees.needs_worktree(agent, project):
-                wt = worktrees.ensure(session, self._settings, task, project)
-            if wt is not None:
-                workdir = worktrees.workdir(wt)
+        # Neu angelegter Worktree dieses Versuchs: scheitert der Start vor dem Commit, wird er wieder
+        # entfernt (P2-1). Ein vorhandener Worktree wird nie angefasst.
+        created: TaskWorktree | None = None
+        try:
+            workdir = project.path if project is not None else ""
+            if project is not None and needs_folder:
+                # Schreibende Agenten arbeiten in eigenem Git-Worktree (ein vorhandener wird weiter genutzt)
+                wt = worktrees.active(session, task.id)
+                if wt is None and worktrees.needs_worktree(agent, project):
+                    # ensure liefert hier nur einen neuen Worktree (ein aktiver kam schon von active()).
+                    wt = created = worktrees.ensure(session, self._settings, task, project)
+                if wt is not None:
+                    workdir = worktrees.workdir(wt)
 
-        request = RunRequest(
-            task_id=task.id,
-            title=task.title,
-            description="\n\n".join(p for p in (task.description, team.briefing(session, task)) if p),
-            category=task.category.value,
-            working_directory=workdir,
-            messages=[
-                *team.context(session, task, agent.id),
-                *self._context_messages(session, task.id, agent.id),
-            ],
-            permissions=tuple(agent.permissions),
-        )
-        if isinstance(adapter, DirectAdapter):
-            plan = None
-            command = adapter.describe()
-        else:
-            plan = adapter.plan(request)
-            command = _display_command(plan.argv, plan.stdin)
+            request = RunRequest(
+                task_id=task.id,
+                title=task.title,
+                description="\n\n".join(p for p in (task.description, team.briefing(session, task)) if p),
+                category=task.category.value,
+                working_directory=workdir,
+                messages=[
+                    *team.context(session, task, agent.id),
+                    *self._context_messages(session, task.id, agent.id),
+                ],
+                permissions=tuple(agent.permissions),
+            )
+            if isinstance(adapter, DirectAdapter):
+                plan = None
+                command = adapter.describe()
+            else:
+                plan = adapter.plan(request)
+                command = _display_command(plan.argv, plan.stdin)
 
-        run = Run(
-            task_id=task.id,
-            agent_id=agent.id,
-            status=RunStatus.QUEUED,
-            started_by_kind=actor,
-            working_directory=workdir,
-            command=command,
-        )
-        session.add(run)
-        session.flush()
-        if task.status is TaskStatus.ASSIGNED:
-            tasks.apply_status(session, task, TaskStatus.IN_PROGRESS, f"Lauf gestartet ({agent.name})", actor)
-        agent.status = AgentStatus.BUSY
-        agent.status_reason = f"Lauf für Aufgabe „{task.title}“"
-        agent.last_activity_at = utcnow()
-        events.record(
-            session,
-            "run.queued",
-            actor_kind=actor,
-            task_id=task.id,
-            agent_id=agent.id,
-            data={"run_id": run.id, "command": run.command, "working_directory": run.working_directory},
-        )
-        session.commit()
-
-        cancel = threading.Event()
-        if plan is None:
-            direct = adapter if isinstance(adapter, DirectAdapter) else None
-            thread = threading.Thread(
-                target=self._execute_direct,
-                args=(run.id, direct, request, cancel),
-                name=f"aicc-run-{run.id[:8]}",
-                daemon=True,
+            run = Run(
+                task_id=task.id,
+                agent_id=agent.id,
+                status=RunStatus.QUEUED,
+                started_by_kind=actor,
+                working_directory=workdir,
+                command=command,
             )
-        else:
-            spec = ProcessSpec(
-                argv=plan.argv,
-                cwd=workdir,
-                stdin=plan.stdin,
-                timeout_seconds=plan.timeout_seconds,
-                env=plan.env,
+            session.add(run)
+            try:
+                session.flush()
+            except IntegrityError as exc:
+                session.rollback()
+                if not _is_active_run_conflict(exc):
+                    raise  # andere Integritätsfehler nicht als „läuft bereits“ ausgeben (P3-1)
+                # Gleichzeitiger Start: uq_runs_task_id_active lässt nur einen aktiven Lauf zu (ADR 0026).
+                raise ConflictError(
+                    "Lauf kann nicht gestartet werden.", details=["Für diese Aufgabe läuft bereits ein Lauf."]
+                ) from exc
+            if task.status is TaskStatus.ASSIGNED:
+                tasks.apply_status(
+                    session, task, TaskStatus.IN_PROGRESS, f"Lauf gestartet ({agent.name})", actor
+                )
+            elif (
+                task.status is TaskStatus.BLOCKED
+            ):  # nur mit retry_of; scheitert der Start, bleibt sie blockiert
+                tasks.apply_status(
+                    session,
+                    task,
+                    TaskStatus.IN_PROGRESS,
+                    "Automatische Wiederholung nach Zeitüberschreitung "
+                    f"(Versuch {used + 1}/{attempts.MAX_RUN_ATTEMPTS})",
+                    actor,
+                )
+            if retry_of is not None:
+                events.record(
+                    session,
+                    "run.retry",
+                    actor_kind=actor,
+                    task_id=task.id,
+                    agent_id=agent.id,
+                    data={"run_id": run.id, "retry_of": retry_of, "attempt": used + 1},
+                )
+            agent.status = AgentStatus.BUSY
+            agent.status_reason = f"Lauf für Aufgabe „{task.title}“"
+            agent.last_activity_at = utcnow()
+            events.record(
+                session,
+                "run.queued",
+                actor_kind=actor,
+                task_id=task.id,
+                agent_id=agent.id,
+                data={"run_id": run.id, "command": run.command, "working_directory": run.working_directory},
             )
-            parser = adapter.output_parser() if not isinstance(adapter, DirectAdapter) else None
-            thread = threading.Thread(
-                target=self._execute_run,
-                args=(run.id, spec, cancel, parser),
-                name=f"aicc-run-{run.id[:8]}",
-                daemon=True,
-            )
-        with self._lock:
-            self._cancel[run.id] = cancel
-            self._threads[run.id] = thread
-        thread.start()
+            cancel = threading.Event()
+            if plan is None:
+                direct = adapter if isinstance(adapter, DirectAdapter) else None
+                thread = threading.Thread(
+                    target=self._execute_direct,
+                    args=(run.id, direct, request, cancel),
+                    name=f"aicc-run-{run.id[:8]}",
+                    daemon=True,
+                )
+            else:
+                spec = ProcessSpec(
+                    argv=plan.argv,
+                    cwd=workdir,
+                    stdin=plan.stdin,
+                    timeout_seconds=plan.timeout_seconds,
+                    env=plan.env,
+                )
+                parser = adapter.output_parser() if not isinstance(adapter, DirectAdapter) else None
+                thread = threading.Thread(
+                    target=self._execute_run,
+                    args=(run.id, spec, cancel, parser),
+                    name=f"aicc-run-{run.id[:8]}",
+                    daemon=True,
+                )
+            # Prüfen, Speichern, Anmelden und Starten unter _lock: shutdown() setzt _closing unter derselben
+            # Sperre. Entweder kommt der Shutdown zuerst (Wiederholung wird abgelehnt, nichts gespeichert)
+            # oder der Thread ist bereits gestartet und angemeldet, wenn shutdown() ihn abbricht (P3-3).
+            with self._lock:
+                if retry_of is not None and self._closing:
+                    session.rollback()
+                    raise ConflictError("Backend wird heruntergefahren – keine automatische Wiederholung.")
+                session.commit()
+                created = None  # gespeichert: der Worktree gehört jetzt zum Lauf und bleibt
+                if self._closing:
+                    # Lauf bleibt „wartend“; recover_on_startup markiert ihn als unterbrochen.
+                    log.warning("Lauf beim Herunterfahren nicht mehr gestartet", extra={"run_id": run.id})
+                    return run
+                self._cancel[run.id] = cancel
+                self._threads[run.id] = thread
+                thread.start()
+        except BaseException:
+            if created is not None:
+                session.rollback()
+                worktrees.remove_unused(created)
+            raise
         return run
 
     def cancel_run(self, session: Session, run_id: str) -> Run:
@@ -199,6 +291,8 @@ class RunManager:
             event = self._cancel.get(run_id)
         if event is None:
             raise ConflictError("Lauf wird von diesem Backend-Prozess nicht verwaltet.")
+        with self._lock:
+            self._user_cancelled.add(run_id)  # vor event.set(): der Lauf sieht den Abbruch erst danach
         event.set()
         events.record(
             session,
@@ -283,6 +377,7 @@ class RunManager:
         count = 0
         for run in session.scalars(select(Run).where(Run.status.in_(ACTIVE_RUN_STATES))):
             run.status = RunStatus.INTERRUPTED
+            run.failure_kind = FailureKind.INTERRUPTED
             run.ended_at = utcnow()
             run.error = (
                 "Backend wurde während des Laufs beendet – Ergebnis unbekannt. "
@@ -411,7 +506,14 @@ class RunManager:
             self._finalize_run(
                 run_id,
                 ProcessOutcome(
-                    None, False, False, 0, 0, "", error="Interner Fehler des Runners – siehe Backend-Log."
+                    None,
+                    False,
+                    False,
+                    0,
+                    0,
+                    "",
+                    error="Interner Fehler des Runners – siehe Backend-Log.",
+                    internal=True,
                 ),
             )
         finally:
@@ -446,7 +548,14 @@ class RunManager:
             self._finalize_run(
                 run_id,
                 ProcessOutcome(
-                    None, False, False, 0, 0, "", error="Interner Fehler des Runners – siehe Backend-Log."
+                    None,
+                    False,
+                    False,
+                    0,
+                    0,
+                    "",
+                    error="Interner Fehler des Runners – siehe Backend-Log.",
+                    internal=True,
                 ),
             )
         finally:
@@ -546,6 +655,8 @@ class RunManager:
             run.started_at = utcnow()
             run.log_path = str(log_path.resolve())
             task_id, agent_id = run.task_id, run.agent_id
+            # Ab hier zählt der Ausführungsversuch (ADR 0026) – in derselben Transaktion wie RUNNING.
+            _count_attempt(session, task_id)
             events.record(
                 session,
                 "run.started",
@@ -618,8 +729,14 @@ class RunManager:
                     "Abschluss des Laufs fehlgeschlagen", extra={"run_id": run_id, "attempt": attempt}
                 )
                 time.sleep(0.2)
+        with self._lock:
+            self._user_cancelled.discard(run_id)
         if self._closing:
             return  # Beim Herunterfahren keine Folgeläufe starten; Benchmark setzt beim nächsten Start fort.
+        try:
+            self._maybe_retry(run_id)
+        except Exception:
+            log.exception("Automatische Wiederholung fehlgeschlagen", extra={"run_id": run_id})
         for callback in self.after_run:
             try:
                 with self._session() as session:
@@ -627,19 +744,58 @@ class RunManager:
             except Exception:
                 log.exception("Nachlauf-Aktion fehlgeschlagen", extra={"run_id": run_id})
 
+    def _maybe_retry(self, run_id: str) -> None:
+        """Startet nach einer Zeitüberschreitung einen neuen Lauf, wenn ADR 0028 (Punkt 4) es erlaubt.
+
+        Nur lokale Modelle ohne Arbeitsordner (kein halbfertiger Dateistand), nie Benchmark-Aufgaben.
+        Gleicher Agent, gleiches Modell. Scheitert der Start, bleibt die Aufgabe blockiert
+        (Ereignis run.retry_skipped).
+        """
+        with self._session() as session:
+            run = session.get(Run, run_id)
+            if run is None or run.failure_kind not in attempts.AUTO_RETRIABLE:
+                return
+            task = session.get(Task, run.task_id)
+            agent = session.get(Agent, run.agent_id)
+            if task is None or agent is None or task.status is not TaskStatus.BLOCKED:
+                return
+            if attempts.is_benchmark_task(session, task.id):
+                return
+            impl = registry.implementation(agent.adapter_type)
+            if (
+                impl is None
+                or not issubclass(impl, DirectAdapter)
+                or impl.capabilities.supports_working_directory
+            ):
+                return
+            if attempts.round_attempts(session, task.id) >= attempts.MAX_RUN_ATTEMPTS:
+                return
+            task_id, agent_id = task.id, agent.id
+            if self._closing:
+                return
+            try:
+                self.start_run(session, task_id, actor=ActorKind.SYSTEM, retry_of=run_id)
+            except ConflictError as exc:
+                session.rollback()
+                log.warning("Automatische Wiederholung nicht möglich", extra={"run_id": run_id})
+                events.record(
+                    session,
+                    "run.retry_skipped",
+                    actor_kind=ActorKind.SYSTEM,
+                    task_id=task_id,
+                    agent_id=agent_id,
+                    data={"retry_of": run_id, "reason": exc.message, "details": exc.details},
+                )
+                session.commit()
+
     def _apply_outcome(self, session: Session, run_id: str, outcome: ProcessOutcome) -> None:
         run = _require(session.get(Run, run_id), "Lauf")
         task = _require(session.get(Task, run.task_id), "Aufgabe")
         agent = _require(session.get(Agent, run.agent_id), "Agent")
 
-        if outcome.cancelled:
-            run.status = RunStatus.CANCELLED
-        elif outcome.timed_out:
-            run.status = RunStatus.TIMED_OUT
-        elif outcome.error is not None or outcome.exit_code != 0:
-            run.status = RunStatus.FAILED
-        else:
-            run.status = RunStatus.SUCCEEDED
+        with self._lock:
+            user_cancelled = run_id in self._user_cancelled
+        run.status, run.failure_kind = classify(outcome, user_cancelled=user_cancelled, closing=self._closing)
         run.exit_code = outcome.exit_code
         run.error = outcome.error or (
             f"Zeitlimit überschritten ({outcome.duration_ms // 1000} s)" if outcome.timed_out else None
@@ -708,6 +864,26 @@ class RunManager:
                 tasks.apply_status(
                     session, task, TaskStatus.WAITING, "Lauf vom Benutzer abgebrochen", ActorKind.SYSTEM
                 )
+            elif run.status is RunStatus.INTERRUPTED:
+                tasks.apply_status(
+                    session,
+                    task,
+                    TaskStatus.BLOCKED,
+                    "Lauf durch Herunterfahren unterbrochen – Ergebnis unbekannt",
+                    ActorKind.SYSTEM,
+                )
+            elif (
+                run.failure_kind in attempts.AGENT_FAILURES
+                and (used := attempts.round_attempts(session, task.id)) >= attempts.MAX_RUN_ATTEMPTS
+            ):
+                tasks.apply_status(
+                    session,
+                    task,
+                    TaskStatus.FAILED,
+                    f"Versuchslimit {used}/{attempts.MAX_RUN_ATTEMPTS} erreicht, letzter Fehler: "
+                    f"{run.status.value}: {run.error or f'Exitcode {run.exit_code}'}",
+                    ActorKind.SYSTEM,
+                )
             else:
                 tasks.apply_status(
                     session,
@@ -737,6 +913,7 @@ class RunManager:
             data={
                 "run_id": run.id,
                 "status": run.status.value,
+                "failure_kind": run.failure_kind,
                 "exit_code": run.exit_code,
                 "duration_ms": outcome.duration_ms,
                 "lines": outcome.line_count,
@@ -806,6 +983,43 @@ class RunManager:
 
 
 T = TypeVar("T")
+
+
+def classify(
+    outcome: ProcessOutcome, *, user_cancelled: bool, closing: bool
+) -> tuple[RunStatus, FailureKind | None]:
+    """Lauf-Endstatus und Fehlerart (ADR 0028, Punkt 1). Erfolg hat keine Fehlerart.
+
+    Nur die Einordnung; ob wiederholt wird, entscheidet _maybe_retry getrennt davon.
+    """
+    if outcome.cancelled:
+        if closing and not user_cancelled:  # Abbruch durch Herunterfahren, nicht durch den Benutzer
+            return RunStatus.INTERRUPTED, FailureKind.INTERRUPTED
+        return RunStatus.CANCELLED, FailureKind.CANCELLED
+    if outcome.timed_out:
+        return RunStatus.TIMED_OUT, FailureKind.TIMED_OUT
+    if outcome.internal:
+        return RunStatus.FAILED, FailureKind.INTERNAL_ERROR
+    if outcome.pid is None and not outcome.started and outcome.error is not None:
+        return RunStatus.FAILED, FailureKind.SPAWN_FAILED
+    if outcome.error is not None or outcome.exit_code != 0:
+        return RunStatus.FAILED, FailureKind.EXIT_NONZERO
+    return RunStatus.SUCCEEDED, None
+
+
+def _count_attempt(session: Session, task_id: str) -> None:
+    """Zählt einen Ausführungsversuch (ADR 0026).
+
+    Atomar per SQL statt über das ORM: kein Lesen-Ändern-Schreiben und keine Erhöhung von Task.version,
+    also kein Versionskonflikt mit gleichzeitigen Änderungen. Die Identity Map der Sitzung wird mitgeführt.
+    """
+    session.execute(update(Task).where(Task.id == task_id).values(attempts=Task.attempts + 1))
+
+
+def _is_active_run_conflict(exc: IntegrityError) -> bool:
+    """Verletzung von uq_runs_task_id_active? SQLite nennt nur die Spalte, PostgreSQL den Indexnamen."""
+    text = str(exc.orig)
+    return "uq_runs_task_id_active" in text or "UNIQUE constraint failed: runs.task_id" in text
 
 
 def _require(value: T | None, what: str) -> T:

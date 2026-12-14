@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from aicc.domain.enums import ActorKind, AssignmentRole, CheckStatus, TaskStatus
 from aicc.domain.secrets_guard import SecretDetectedError, ensure_no_secret
 from aicc.domain.task_state import (
+    MIN_REASON_CANCEL_FAILED,
     CheckSnapshot,
     GateResult,
     TransitionError,
@@ -34,7 +35,7 @@ from aicc.schemas import (
     TaskTransition,
     TaskUpdate,
 )
-from aicc.services import events
+from aicc.services import attempts, events, projects
 from aicc.services.errors import ConflictError, NotFoundError, ValidationFailedError
 
 S = TaskStatus
@@ -103,12 +104,22 @@ def list_tasks(
     return list(session.scalars(stmt.limit(limit)))
 
 
-def create(session: Session, payload: TaskCreate, *, actor_kind: ActorKind = ActorKind.USER) -> Task:
+def create(
+    session: Session,
+    payload: TaskCreate,
+    *,
+    actor_kind: ActorKind = ActorKind.USER,
+    allow_archived_project: bool = False,  # nur der Benchmark (ADR 0029)
+) -> Task:
     _guard_secrets(title=payload.title, description=payload.description)
     if payload.parent_id is not None:
         get(session, payload.parent_id)
-    if payload.project_id is not None and session.get(Project, payload.project_id) is None:
-        raise NotFoundError(f"Projekt {payload.project_id} nicht gefunden.")
+    if payload.project_id is not None:
+        project = session.get(Project, payload.project_id)
+        if project is None:
+            raise NotFoundError(f"Projekt {payload.project_id} nicht gefunden.")
+        if not allow_archived_project:
+            projects.ensure_active(project)
     dep_ids = sorted(set(payload.depends_on))
     for dep in dep_ids:
         get(session, dep)
@@ -153,8 +164,11 @@ def update(session: Session, task_id: str, payload: TaskUpdate) -> Task:
         raise ConflictError("Abgeschlossene Aufgaben können nicht mehr bearbeitet werden.")
     changes = payload.model_dump(exclude_unset=True, exclude={"expected_version"})
     _guard_secrets(title=changes.get("title"), description=changes.get("description"))
-    if changes.get("project_id") is not None and session.get(Project, changes["project_id"]) is None:
-        raise NotFoundError(f"Projekt {changes['project_id']} nicht gefunden.")
+    if changes.get("project_id") is not None and changes["project_id"] != task.project_id:
+        project = session.get(Project, changes["project_id"])
+        if project is None:
+            raise NotFoundError(f"Projekt {changes['project_id']} nicht gefunden.")
+        projects.ensure_active(project)  # in ein archiviertes Projekt nichts Neues verschieben
     if "project_id" in changes and task.status in {S.IN_PROGRESS, S.IN_REVIEW, S.BLOCKED}:
         raise ConflictError("Das Projekt kann während der Bearbeitung nicht gewechselt werden.")
     for key, value in changes.items():
@@ -175,9 +189,10 @@ def apply_status(
     now = utcnow()
     if target is S.IN_PROGRESS and task.started_at is None:
         task.started_at = now
-    if target in _COMPLETION_STATES:
+    if target in _COMPLETION_STATES and previous not in _COMPLETION_STATES:
+        # FAILED → CANCELLED behält den Zeitpunkt des Fehlschlags (Reihenfolge der Herabstufung, ADR 0027).
         task.completed_at = now
-    elif previous in _COMPLETION_STATES:
+    elif previous in _COMPLETION_STATES and target not in _COMPLETION_STATES:
         task.completed_at = None
     events.record(
         session,
@@ -229,12 +244,42 @@ def transition(
             )
             session.commit()
             raise ConflictError("Qualitätsgate nicht bestanden.", details=gate.reasons)
+    if task.status is S.FAILED and payload.to is S.CANCELLED:
+        _ensure_failed_may_be_cancelled(session, task, payload.reason)
+    # Review-Ablehnung; die dritte beendet die Aufgabe statt einer weiteren Runde (ADR 0028, Punkt 3).
+    if (
+        task.status is S.IN_REVIEW
+        and payload.to is S.IN_PROGRESS
+        and actor is not ActorKind.SYSTEM
+        and attempts.review_rejections(session, task.id) >= attempts.MAX_REVIEW_REJECTIONS - 1
+    ):
+        raise ConflictError(
+            f"Review-Limit erreicht ({attempts.MAX_REVIEW_REJECTIONS}/{attempts.MAX_REVIEW_REJECTIONS}). "
+            "Aufgabe als fehlgeschlagen oder abgebrochen kennzeichnen statt erneut nachzuarbeiten."
+        )
     if payload.to in {S.FAILED, S.CANCELLED, S.BLOCKED} and not (payload.reason and payload.reason.strip()):
         raise ValidationFailedError(f"Für den Status „{payload.to.value}“ ist eine Begründung erforderlich.")
 
     apply_status(session, task, payload.to, payload.reason, actor)
     session.commit()
     return task
+
+
+def _ensure_failed_may_be_cancelled(session: Session, task: Task, reason: str | None) -> None:
+    """FAILED → CANCELLED (ADR 0027): nie für Benchmark-Aufgaben, nur mit Begründung.
+
+    Der Fehlschlag bleibt über das Ereignis failed → cancelled für die Herabstufung erkennbar.
+    """
+    if session.scalar(select(BenchmarkRun.id).where(BenchmarkRun.task_id == task.id).limit(1)) is not None:
+        raise ConflictError(
+            "Fehlgeschlagene Benchmark-Aufgaben können nicht abgebrochen werden.",
+            details=["Das Benchmark-Ergebnis zählt als Fehlschlag und bleibt unverändert."],
+        )
+    if len((reason or "").strip()) < MIN_REASON_CANCEL_FAILED:
+        raise ValidationFailedError(
+            "Für den Abbruch einer fehlgeschlagenen Aufgabe ist eine Begründung mit mindestens "
+            f"{MIN_REASON_CANCEL_FAILED} Zeichen erforderlich."
+        )
 
 
 def assign(
