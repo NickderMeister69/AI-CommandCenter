@@ -147,6 +147,7 @@ def test_route_via_api_and_mcp(client: TestClient, fake: FakeOllama) -> None:
         headers={"X-AICC-Orchestrator-Token": token},
     )
     assert r.status_code == 200 and r.json()["decision"] == "delegate"
+    assert (r.json()["model_hint"], r.json()["escalation_reasons"]) == ("local", [])
     assert client.post("/api/orchestrator/route", json={"category": "research"}).status_code in {401, 403}
     server = build_server(ClientBackend(client))
     result = asyncio.run(server.call_tool("route_task", {"category": "programming"}))
@@ -196,3 +197,39 @@ def test_cost_and_runtime_decide_only_between_equally_proven_agents(
     _bench(session, proven["id"], TaskCategory.RESEARCH, 60)
     _usage(session, proven["id"], 0.5, "USD", 300)
     assert policy.recommend(session, category=TaskCategory.RESEARCH)["agent"] == "Bewährt"
+
+
+@pytest.mark.parametrize(
+    ("category", "risk", "complexity", "hint", "reasons"),
+    [
+        (TaskCategory.PROGRAMMING, RiskLevel.LOW, "normal", "sonnet", 0),
+        (TaskCategory.DEBUGGING, RiskLevel.LOW, "normal", "sonnet", 0),
+        (TaskCategory.DEBUGGING, RiskLevel.LOW, "complex", "opus", 1),
+        (TaskCategory.PROGRAMMING, RiskLevel.LOW, "complex", "sonnet", 0),
+        (TaskCategory.ARCHITECTURE, RiskLevel.LOW, "normal", "opus", 1),
+        (TaskCategory.PROGRAMMING, RiskLevel.HIGH, "normal", "opus", 1),
+        (TaskCategory.ARCHITECTURE, RiskLevel.CRITICAL, "normal", "opus", 2),
+    ],
+)
+def test_model_hint_without_delegation(
+    session: Any, category: TaskCategory, risk: RiskLevel, complexity: Any, hint: str, reasons: int
+) -> None:
+    r = policy.recommend(session, category=category, risk=risk, complexity=complexity)
+    assert r["decision"] == "self"
+    assert (r["model_hint"], len(r["escalation_reasons"])) == (hint, reasons)
+
+
+def test_model_hint_is_local_only_when_delegated_to_a_local_agent(
+    client: TestClient, fake: FakeOllama, session: Any
+) -> None:
+    agent = _agent(client, fake)
+    assert policy.recommend(session, category=TaskCategory.RESEARCH)["model_hint"] == "local"
+    # zerlegen, Rückfrage oder selbst: kein lokaler Hinweis, auch wenn ein lokaler Agent geeignet ist
+    assert policy.recommend(session, category=TaskCategory.RESEARCH, parts=2)["model_hint"] == "sonnet"
+    asked = policy.recommend(session, category=TaskCategory.RESEARCH, open_questions=["?"])
+    assert asked["model_hint"] == "sonnet"
+    # hohes Risiko mit bewährtem lokalen Agenten: delegieren bleibt lokal, die Gründe stehen trotzdem da
+    _bench(session, agent["id"], TaskCategory.RESEARCH, 16)
+    high = policy.recommend(session, category=TaskCategory.RESEARCH, risk=RiskLevel.HIGH)
+    assert (high["decision"], high["model_hint"]) == ("delegate", "local")
+    assert high["escalation_reasons"]

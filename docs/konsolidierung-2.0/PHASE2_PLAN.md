@@ -74,7 +74,7 @@ Die Regeln sind deterministisch und folgen MODEL_ROUTING §3:
 | Bedingung | model_hint |
 |---|---|
 | Ein lokaler Agent mit Freigabe ist geeignet (`decision=delegate`, lokal) | local |
-| Kategorie architecture oder security, `risk` high oder critical, oder `complexity=complex` mit debugging | opus (+ Grund) |
+| Kategorie architecture, `risk` high oder critical (Sicherheit läuft über `risk`, es gibt keine Kategorie security), oder `complexity=complex` mit debugging | opus (+ Grund) |
 | sonst | sonnet |
 
 Mechanische Teilaufgaben (suchen, Tests laufen lassen) bekommen `haiku`. Das steht als Text in den MCP-Anweisungen, `route_task` legt es nicht fest.
@@ -93,7 +93,7 @@ Jede Etappe endet mit grünem `scripts/check.ps1`, aktualisierter Doku und einem
 | # | Etappe | Inhalt | Freigabe |
 |---|---|---|---|
 | 1 | Doku-Abgleich + ADR 0030 | I-1/I-2/I-5 als erledigt kennzeichnen; ADR 0030 (Unteragenten = selbst erledigen, Rollen, Modellregeln) | ADR-Inhalt: **ja** (Abschnitt 2) |
-| 2 | `route_task`: Modellhinweis | `model_hint`, `escalation_reasons`, `role` in `policy.recommend`; Unit-Tests je Regel; MCP-Beschreibung anpassen | nein |
+| 2 | `route_task`: Modellhinweis ✅ | `model_hint`, `escalation_reasons` in `policy.recommend`; Unit-Tests je Regel; MCP-Beschreibung angepasst. `role` entfällt: Die Kategorie programming deckt Backend, Frontend und Database ab, eine Rolle ließe sich nicht eindeutig ableiten | nein |
 | 3 | Routing-Entscheidungen erfassen | Die Hook-Erfassung der `aicc`-Werkzeuge (`_MCP_TASK_TOOLS` [Code: services/observe.py:266]) um `route_task` erweitern. Je Sitzung gespeichert werden Kategorie, Risiko, Entscheidung, model_hint und Gründe. Ob das bestehende Ereignisprotokoll reicht oder eine Migration nötig ist, wird zu Beginn der Etappe geprüft | Migration nur auf Test-DB; Live-DB: **ja** |
 | 4 | Koordinator-Protokoll + Rollen-Definitionen | Die MCP-Server-Anweisungen werden zum Koordinator-Protokoll: wann selbst, wann ein Unteragent, wann parallel, wann Opus, wann lokal; „kleine Aufgaben ohne Agenten“. Rollen-Dateien unter `claude-config/agents/` im Repository. Installationsskript nach dem Muster von `install-claude-hooks.ps1`. Nachweis in einer Testsitzung: Der Schutz-Hook greift auch im Unteragenten | Installation nach `~/.claude/agents/`: **ja** (globale Einstellung; der Benutzer führt sie aus) |
 | 5 | Kosten je Projekt, Modell, Agent | Gruppierung über die Projektzuordnung je Sitzung. Modellwechsel je Sitzung aus `ObservedApiRequest`. Kosten je Unteragent/Rolle aus `ObservedAgent`. Endpunkte in `/api/observe/usage` | nein |

@@ -143,6 +143,9 @@ def build_server(backend: Backend | None = None) -> Any:
         "erledigen), delegate (an agent), decompose (in parts Teilaufgaben; parallel = wie viele "
         "gleichzeitig sinnvoll) oder ask (erst Rückfrage). risk_level: low, medium, high, critical. "
         "complexity: simple, normal, complex. open_questions: was vor Beginn unklar ist. "
+        "Sicherheitsrelevantes mit risk_level high melden. model_hint (local, sonnet, opus) und "
+        "escalation_reasons sagen, mit welchem Modell du selbst oder deine Unteragenten arbeiten (ADR 0030): "
+        "opus nur mit Grund, rein mechanische Teile (suchen, Tests laufen lassen) mit haiku. "
         "Abweichen nur mit Begründung."
     )
     async def route_task(

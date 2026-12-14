@@ -141,8 +141,8 @@ des Microsoft-Store-Pythons und läuft nach einem Fehler mit den übrigen Schrit
 9. **Phase 2 – Globaler Orchestrator (seit 2026-12-14):** Plan in
    [konsolidierung-2.0/PHASE2_PLAN.md](konsolidierung-2.0/PHASE2_PLAN.md). Etappe 1 erledigt: ADR 0030
    (Unteragenten der Sitzung = Arbeit des Koordinators, der jedes Ergebnis prüft; Review/Security nur lesend;
-   AICC-Arbeiter unverändert nach ADR 0017). Als Nächstes: Modellhinweis in `route_task` (Etappe 2), Speichern der
-   Routing-Entscheidungen (Etappe 3).
+   AICC-Arbeiter unverändert nach ADR 0017). Etappe 2 erledigt: `route_task` liefert `model_hint` (local/sonnet/opus) und
+   `escalation_reasons`. Als Nächstes: Speichern der Routing-Entscheidungen (Etappe 3).
 
 ## 5. Bekannte Einschränkungen
 

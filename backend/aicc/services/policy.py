@@ -37,6 +37,25 @@ def required_level(risk: RiskLevel, complexity: Complexity) -> ReleaseLevel:
     return ReleaseLevel.ASSISTED
 
 
+def escalation_reasons(category: TaskCategory, risk: RiskLevel, complexity: Complexity) -> list[str]:
+    """Gründe für Opus statt Sonnet (ADR 0030, MODEL_ROUTING §3). Leer = Sonnet genügt."""
+    reasons = []
+    if category is TaskCategory.ARCHITECTURE:
+        reasons.append("Architekturentscheidung")
+    if risk in (RiskLevel.HIGH, RiskLevel.CRITICAL):
+        reasons.append(f"Risiko {risk.value} (auch Sicherheit, Datenbank mit Datenrisiko)")
+    if complexity == "complex" and category is TaskCategory.DEBUGGING:
+        reasons.append("komplexe Fehlersuche")
+    return reasons
+
+
+def _model_hint(decision: str, best_local: bool, reasons: list[str]) -> str:
+    """Empfohlene Modellstufe: local nur, wenn an einen lokalen Agenten mit Freigabe delegiert wird."""
+    if decision == "delegate" and best_local:
+        return "local"
+    return "opus" if reasons else "sonnet"
+
+
 def _efficiency(session: Session, agent_id: str, category: TaskCategory) -> dict[str, Any]:
     """Gemessene Kosten je Aufgabe und mittlere Laufzeit (Median) der Läufe dieser Kategorie."""
     rows = session.execute(
@@ -129,12 +148,15 @@ def recommend(
         eligible = equal + [c for c in eligible if c not in equal]
     for c in candidates:
         del c["_rank"]
+    reasons = escalation_reasons(category, risk, complexity)
 
     def result(decision: str, reason: str, **extra: Any) -> dict[str, Any]:
         return {
             "decision": decision,
             "reason": reason,
             "required_level": needed.value,
+            "model_hint": _model_hint(decision, bool(eligible) and eligible[0]["local"], reasons),
+            "escalation_reasons": reasons,
             "candidates": candidates,
             **extra,
         }
