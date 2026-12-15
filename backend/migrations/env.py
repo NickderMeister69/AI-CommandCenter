@@ -15,7 +15,7 @@ def run_migrations_online() -> None:
     engine = context.config.attributes.get("engine")
     if not isinstance(engine, Engine):
         raise RuntimeError(
-            "Migrationen bitte über aicc.db.run_migrations bzw. 'python -m aicc migrate' starten."
+            "Migrationen bitte über aicc.db.run_migrations bzw. 'python -m aicc migrate --target <revision>' starten."
         )
     is_sqlite = engine.dialect.name == "sqlite"
     with engine.connect() as connection:

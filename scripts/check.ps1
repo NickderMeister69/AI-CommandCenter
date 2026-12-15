@@ -5,6 +5,7 @@
 .DESCRIPTION
     Backend:  pytest, ruff check, ruff format --check, mypy
     Frontend: Typpruefung, ESLint, Vitest, Produktions-Build
+    Launcher: Kompilierung und Tests (scripts/test-launcher.ps1)
     Bricht nicht beim ersten Fehler ab, sondern zeigt am Ende eine Uebersicht.
     Exitcode 0 nur, wenn ALLE Pruefungen bestanden sind (Voraussetzung fuer jeden Commit).
 
@@ -25,7 +26,8 @@ $checks = @(
     @{ Name = 'Frontend: Typpruefung';      Dir = $FrontendDir; Exe = 'npm'; Args = @('run', 'typecheck') },
     @{ Name = 'Frontend: ESLint';           Dir = $FrontendDir; Exe = 'npm'; Args = @('run', 'lint') },
     @{ Name = 'Frontend: Vitest';           Dir = $FrontendDir; Exe = 'npm'; Args = @('test') },
-    @{ Name = 'Frontend: Build';            Dir = $FrontendDir; Exe = 'npm'; Args = @('run', 'build') }
+    @{ Name = 'Frontend: Build';            Dir = $FrontendDir; Exe = 'npm'; Args = @('run', 'build') },
+    @{ Name = 'Launcher: Tests';            Dir = $RepoRoot;    Exe = 'powershell'; Args = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'test-launcher.ps1')) }
 )
 
 $results = @()

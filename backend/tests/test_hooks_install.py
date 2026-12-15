@@ -7,6 +7,7 @@ from typing import Any
 import pytest
 
 from aicc import hooks_install as hi
+from tests.conftest import migrate_db
 
 URL = "http://127.0.0.1:8765/api/observe/claude-code"
 
@@ -120,6 +121,7 @@ def test_cli_install_status_uninstall(
 
     monkeypatch.setenv("AICC_HOOK_TOKEN_FILE", str(tmp_path / "token"))
     monkeypatch.setenv("AICC_DATABASE_URL", f"sqlite:///{tmp_path / 'cli.db'}")
+    migrate_db(f"sqlite:///{tmp_path / 'cli.db'}")  # die CLI migriert nicht selbst (ADR 0032)
     get_settings.cache_clear()
     try:
         cfg = str(tmp_path / "cfg")

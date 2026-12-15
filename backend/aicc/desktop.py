@@ -251,6 +251,11 @@ def _file_logging(settings: Settings) -> None:
     logging.getLogger().addHandler(handler)
 
 
+EXIT_SCHEMA = 3  # wie `aicc migrate`/`serve`: Schema fehlt, ist veraltet oder unbekannt
+EXIT_LOCKED = 4  # wie `aicc migrate`/`serve`: Sperre belegt (Migration oder anderes Backend läuft)
+READY_TIMEOUT = 60  # Sekunden bis zur Bereitschaft des eigenen Servers
+
+
 def run(settings: Settings, *, show_window: bool = True) -> int:
     _file_logging(settings)
     url = f"http://127.0.0.1:{settings.port}/"
@@ -262,9 +267,14 @@ def run(settings: Settings, *, show_window: bool = True) -> int:
             log.info("Backend läuft bereits – nichts zu tun")
         return 0
 
+    from aicc.db import SchemaError
     from aicc.main import create_app
 
-    app = create_app(settings)
+    try:
+        app = create_app(settings)
+    except SchemaError as exc:
+        log.error("Start verweigert (Datenbankschema, ADR 0032): %s", exc)
+        return EXIT_SCHEMA
     if not app.state.ui_available:
         log.error(
             "Oberfläche nicht gebaut (%s fehlt) – bitte scripts\\build-exe.ps1 ausführen",
@@ -285,10 +295,21 @@ def run(settings: Settings, *, show_window: bool = True) -> int:
     )
     thread = threading.Thread(target=server.run, name="aicc-server", daemon=True)
     thread.start()
-    deadline = time.monotonic() + 60
-    while not backend_running(settings, timeout=1) and time.monotonic() < deadline:
+    deadline = time.monotonic() + READY_TIMEOUT
+    while not backend_running(settings, timeout=1):
         if not thread.is_alive():
+            if app.state.startup_locked:
+                log.error("Start verweigert (Sperre belegt, ADR 0032): %s", app.state.startup_error)
+                return EXIT_LOCKED
+            if app.state.startup_error:  # Schema, nicht der Port
+                log.error("Start verweigert (Datenbankschema, ADR 0032): %s", app.state.startup_error)
+                return EXIT_SCHEMA
             log.error("Backend konnte nicht starten (Port %s belegt?)", settings.port)
+            return 1
+        if time.monotonic() >= deadline:
+            # Nicht beenden (ADR 0032): der Server-Thread läuft weiter; der Launcher meldet den Fehler.
+            log.error("Backend antwortet nach %s s nicht auf %s – Start hängt", READY_TIMEOUT, url)
+            thread.join()
             return 1
         time.sleep(0.3)
     if show_window:

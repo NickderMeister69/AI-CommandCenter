@@ -143,8 +143,13 @@ des Microsoft-Store-Pythons und läuft nach einem Fehler mit den übrigen Schrit
    (Unteragenten der Sitzung = Arbeit des Koordinators, der jedes Ergebnis prüft; Review/Security nur lesend;
    AICC-Arbeiter unverändert nach ADR 0017). Etappe 2 erledigt: `route_task` liefert `model_hint` (local/sonnet/opus) und
    `escalation_reasons`. Etappe 3 erledigt: Empfehlungen werden in `routing_decisions` gespeichert (Migration 0013)
-   und per Hook der Sitzung zugeordnet. Die Live-Datenbank ist noch nicht migriert: Das Backend migriert beim Start
-   automatisch, daher erst nach Freigabe neu starten. Etappen 4–8 offen.
+   und per Hook der Sitzung zugeordnet. Seit ADR 0032 migriert der Start nie: Steht die Datenbank nicht auf dem
+   Stand des Programms, verweigert das Backend den Start und nennt den Befehl (`python -m aicc migrate --target <rev>`,
+   Backend vorher beenden; die Migration legt eine geprüfte Sicherung an). Etappen 4–8 offen.
+10. **Migrationen nur nach Freigabe (ADR 0032, 2026-12-15):** Der Start prüft nur das Schema und verweigert bei
+   fehlender, veralteter oder unbekannter Revision. `aicc migrate --target <rev>` mit Port- und Sperrprüfung,
+   Integritäts- und Fremdschlüsselprüfung, Sicherung über `Connection.backup()` mit Rücksicherungstest und
+   Nachprüfung. Offen: Ein Backend aus einem Programmstand vor ADR 0032 hält die Sperre nicht.
 
 ## 5. Bekannte Einschränkungen
 

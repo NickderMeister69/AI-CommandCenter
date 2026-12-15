@@ -22,7 +22,15 @@ from aicc import __version__
 from aicc.api.routes import orch, router, ws_router
 from aicc.api.security import LocalOnlyMiddleware
 from aicc.config import Settings, get_settings
-from aicc.db import make_engine, make_session_factory, run_migrations
+from aicc.db import (
+    SchemaError,
+    SchemaLock,
+    ensure_schema_current,
+    lock_path,
+    make_engine,
+    make_session_factory,
+    sqlite_path,
+)
 from aicc.runner.manager import RunManager
 from aicc.services import agents, benchmark, claude_accounts, observe, team
 from aicc.services.errors import ServiceError
@@ -64,6 +72,9 @@ async def _every(
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
+    # ADR 0032: Schema nur prüfen, nie migrieren. Vor make_engine, das Datei und Ordner anlegen würde.
+    ensure_schema_current(settings.database_url)
+    db_file = sqlite_path(settings.database_url)
     engine = make_engine(settings.database_url)
     session_factory = make_session_factory(engine)
     hub = EventHub()
@@ -76,7 +87,30 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         hub.bind_loop(asyncio.get_running_loop())
-        run_migrations(engine)
+        # Dieselbe Sperre wie `aicc migrate`: solange das Backend läuft, kann niemand migrieren.
+        lock = SchemaLock.try_acquire(lock_path(db_file)) if db_file is not None else None
+        if db_file is not None and lock is None:
+            app.state.startup_locked = True
+            app.state.startup_error = (
+                f"Sperre {lock_path(db_file)} ist belegt – eine Migration oder ein anderes Backend läuft."
+            )
+            raise SchemaError(app.state.startup_error)
+        try:
+            ensure_schema_current(settings.database_url)  # erneut unter der Sperre
+        except SchemaError as exc:
+            app.state.startup_error = str(exc)
+            if lock is not None:
+                lock.release()
+            raise
+        try:
+            async with _running(app):
+                yield
+        finally:
+            if lock is not None:
+                lock.release()
+
+    @asynccontextmanager
+    async def _running(app: FastAPI) -> AsyncIterator[None]:
         with session_factory() as session:
             interrupted = runner.recover_on_startup(session)
             reset = agents.reset_runtime_status_on_startup(session)
@@ -108,6 +142,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app = FastAPI(title="AI Command Center", version=__version__, lifespan=lifespan)
     app.state.settings = settings
+    app.state.startup_error = None  # Grund, falls der Start (Lifespan) verweigert wurde
+    app.state.startup_locked = False  # True: verweigert, weil die Sperre belegt ist (Exitcode 4)
     app.state.engine = engine
     app.state.session_factory = session_factory
     app.state.hub = hub

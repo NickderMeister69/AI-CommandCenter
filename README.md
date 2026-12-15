@@ -16,6 +16,7 @@ nachvollziehbarer Kommunikation, Qualitätsgate und ehrlichem Verbrauchsmonitori
 | Zustandsautomat + risikobasiertes Qualitätsgate | ✅ Abbruch fehlgeschlagener Aufgaben nur mit Begründung, zählt weiter als Fehlschlag (ADR 0027) |
 | Ausführungsversuche je Aufgabe, Fehlerart je Lauf, höchstens ein aktiver Lauf je Aufgabe (ADR 0026) | ✅ Code und Tests (Migration 0010); Live-Datenbank auf 0012 migriert, Anzeige in API/UI noch offen |
 | Versuchslimits, automatische Wiederholung bei Zeitüberschreitung, Review-Limit (ADR 0028) | ✅ Code und Tests, keine Migration |
+| Migrationen nur nach ausdrücklicher Freigabe (ADR 0032) | ✅ Start prüft nur das Schema und verweigert bei Abweichung; `aicc migrate --status` / `--target <rev>` mit Port- und Sperrprüfung, Vorprüfung, geprüfter Sicherung (`data/backups/`) und Nachprüfung; Neuinstallation mit `--fresh-only` |
 | Nachrichten im Aufgabenkontext, Ereignisprotokoll, WebSocket-Livestrom | ✅ |
 | Verbrauchsdaten mit Herkunftskennzeichnung | ✅ Claude Code: Tokens je Sitzung, Agent, Konto, Modell und Tag über OpenTelemetry (ADR 0011); eigene Läufe: noch keine Datenquelle |
 | Frontend: Dashboard, Agentennetz, Claude Code (Sitzungen und Konten), Live Monitor, Aufgaben, Agenten, Projekte, Verbrauch; dunkles, futuristisches Design (Nachtblau, Glasflächen, Leuchtfarben) | ✅ 57 Tests, tsc, ESLint, Build; Browser-Durchläufe gegen echtes Backend (Desktop und Handybreite) |
@@ -73,8 +74,8 @@ Voraussetzungen: Node.js ≥ 22.12, Git; uv und Python 3.12 installiert `setup.p
 
 | Skript | Zweck |
 |---|---|
-| `scripts/setup.ps1` | Voraussetzungen prüfen, Abhängigkeiten exakt nach Lockfiles installieren, Datenbank migrieren |
-| `scripts/check.ps1` | Backend: pytest, ruff, ruff format, mypy · Frontend: tsc, ESLint, Vitest, Build – Exitcode 0 nur wenn alles grün |
+| `scripts/setup.ps1` | Voraussetzungen prüfen, Abhängigkeiten exakt nach Lockfiles installieren, leere Datenbank anlegen (bestehende werden nie migriert, ADR 0032) |
+| `scripts/check.ps1` | Backend: pytest, ruff, ruff format, mypy · Frontend: tsc, ESLint, Vitest, Build · Launcher: Kompilierung und Tests – Exitcode 0 nur wenn alles grün |
 | `scripts/start.ps1` | Backend und Frontend in eigenen Fenstern starten (Entwicklung) |
 | `scripts/build-exe.ps1` | Oberfläche bauen und `AI Command Center.exe` erzeugen (`-Autostart`) |
 | `scripts/install-autostart.ps1` | Start bei der Windows-Anmeldung einrichten/entfernen (`-Remove`); startet unsichtbar mit `--autostart` |

@@ -137,9 +137,21 @@ if ($code -ne 0 -and (Test-TlsProblem $log)) {
 $results['Frontend-Abhaengigkeiten'] = ($code -eq 0)
 
 # ---------------------------------------------------------------- Datenbank
-Write-Step 'Datenbank migrieren'
+# ADR 0032: Nur eine leere Datenbank wird hier angelegt. Eine bestehende wird nie automatisch migriert.
+Write-Step 'Datenbank pruefen'
 if ($results['Backend-Abhaengigkeiten']) {
-    $code = Invoke-Logged -WorkingDirectory $BackendDir -Exe 'uv' -LogFile $log -Arguments @('run', '--frozen', 'python', '-m', 'aicc', 'migrate')
+    $code = Invoke-Logged -WorkingDirectory $BackendDir -Exe 'uv' -LogFile $log -Arguments @('run', '--frozen', 'python', '-m', 'aicc', 'migrate', '--status')
+    if ($code -eq 0) {
+        Write-Ok 'Datenbank ist aktuell (nicht migriert)'
+    } else {
+        # --fresh-only lehnt jede nicht leere Datenbank ab und veraendert sie dann nicht.
+        $code = Invoke-Logged -WorkingDirectory $BackendDir -Exe 'uv' -LogFile $log -Arguments @('run', '--frozen', 'python', '-m', 'aicc', 'migrate', '--fresh-only', '--target', 'head')
+        if ($code -eq 0) {
+            Write-Ok 'Neue Datenbank angelegt'
+        } else {
+            Write-Warn2 'Bestehende Datenbank ist nicht aktuell. Nach Pruefung ausdruecklich migrieren: uv run python -m aicc migrate --target <revision> (Status: uv run python -m aicc migrate --status)'
+        }
+    }
     $results['Datenbank'] = ($code -eq 0)
 } else {
     Write-Warn2 'uebersprungen – Backend-Abhaengigkeiten fehlen'

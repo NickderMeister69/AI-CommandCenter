@@ -12,7 +12,7 @@ from aicc import desktop
 from aicc.config import Settings
 from aicc.desktop import Monitor, browser_args, pick_monitor
 from aicc.main import create_app
-from tests.conftest import BASE_URL, CLIENT_HEADERS
+from tests.conftest import BASE_URL, CLIENT_HEADERS, migrate_db
 
 
 def mon(left: int, width: int = 1920, primary: bool = False) -> Monitor:
@@ -63,6 +63,7 @@ def ui_client(tmp_path: Path) -> Iterator[TestClient]:
     (dist / "assets").mkdir(parents=True)
     (dist / "index.html").write_text("<title>AI Command Center</title>", encoding="utf-8")
     (dist / "assets" / "app.js").write_text("console.log(1)", encoding="utf-8")
+    migrate_db(f"sqlite:///{tmp_path / 'ui.db'}")
     settings = Settings(
         database_url=f"sqlite:///{tmp_path / 'ui.db'}",
         runs_dir=str(tmp_path / "runs"),
@@ -124,6 +125,7 @@ def test_run_without_window_opens_nothing(tmp_path: Path, monkeypatch: pytest.Mo
 
 def test_run_refuses_without_built_ui(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(desktop, "backend_running", lambda settings, timeout=1.5: False)
+    migrate_db(f"sqlite:///{tmp_path / 'd.db'}")
     settings = Settings(
         database_url=f"sqlite:///{tmp_path / 'd.db'}",
         runs_dir=str(tmp_path / "runs"),
@@ -163,6 +165,7 @@ def test_desktop_run_starts_real_server_and_stops_on_shutdown(
     dist = tmp_path / "dist"
     dist.mkdir()
     (dist / "index.html").write_text("<title>AI Command Center</title>", encoding="utf-8")
+    migrate_db(f"sqlite:///{tmp_path / 'd.db'}")
     settings = Settings(
         port=port,
         database_url=f"sqlite:///{tmp_path / 'd.db'}",
