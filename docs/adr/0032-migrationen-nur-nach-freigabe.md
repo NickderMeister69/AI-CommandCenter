@@ -61,6 +61,10 @@ Feature-Branch. Eine Sicherung gab es dabei nicht. Bei einem Fehler blieb unklar
    wenn der Server antwortet. Eine so hängende Desktop-App hält die Sperre weiter, bis ihr Prozess endet; eine
    Migration wird dann mit 4 abgelehnt. Vor einer Migration die Desktop-App kontrolliert beenden (Fenster bzw.
    „Beenden“; reagiert sie nicht, den Prozess von Hand beenden).
+   Nach „Beenden“ wartet die Desktop-App höchstens 5 s (`SHUTDOWN_TIMEOUT`, uvicorn `timeout_graceful_shutdown`)
+   auf offene Anfragen und Verbindungen, bricht sie dann ab und gibt die Sperre frei (Laufabbruch zusätzlich
+   höchstens 15 s, `RunManager.shutdown`). Das begrenzt nur das Beenden: eine laufende, aber hängende App ohne
+   „Beenden“ hält die Sperre weiter. `aicc serve` (uvicorn.run) hat dieses Zeitlimit nicht.
 6. **Einrichtung (`scripts/setup.ps1`):** Zuerst wird `migrate --status` aufgerufen. Ist die Datenbank aktuell, ist
    nichts zu tun. Sonst folgt `migrate --fresh-only --target head`. Das legt nur eine leere Datenbank an. Eine
    bestehende, veraltete Datenbank wird nicht migriert. Der Schritt meldet einen Fehler mit Hinweis auf den

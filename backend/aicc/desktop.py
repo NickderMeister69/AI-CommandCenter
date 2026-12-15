@@ -254,6 +254,7 @@ def _file_logging(settings: Settings) -> None:
 EXIT_SCHEMA = 3  # wie `aicc migrate`/`serve`: Schema fehlt, ist veraltet oder unbekannt
 EXIT_LOCKED = 4  # wie `aicc migrate`/`serve`: Sperre belegt (Migration oder anderes Backend läuft)
 READY_TIMEOUT = 60  # Sekunden bis zur Bereitschaft des eigenen Servers
+SHUTDOWN_TIMEOUT = 5  # Sekunden, die „Beenden“ auf offene Anfragen/Verbindungen wartet
 
 
 def run(settings: Settings, *, show_window: bool = True) -> int:
@@ -284,7 +285,15 @@ def run(settings: Settings, *, show_window: bool = True) -> int:
 
     import uvicorn
 
-    server = uvicorn.Server(uvicorn.Config(app, host=settings.host, port=settings.port, log_config=None))
+    # Ohne Zeitlimit wartet uvicorn beim Beenden unbegrenzt auf Verbindungen – der Prozess hielte die Sperre.
+    config = uvicorn.Config(
+        app,
+        host=settings.host,
+        port=settings.port,
+        log_config=None,
+        timeout_graceful_shutdown=SHUTDOWN_TIMEOUT,
+    )
+    server = uvicorn.Server(config)
 
     def _stop() -> None:
         # Kurz verzögert, damit die Antwort auf „Beenden“ noch beim Fenster ankommt

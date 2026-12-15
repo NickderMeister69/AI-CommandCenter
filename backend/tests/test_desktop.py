@@ -195,3 +195,67 @@ def test_desktop_run_starts_real_server_and_stops_on_shutdown(
     assert "AI Command Center" in str(seen["ui"])
     assert seen["shutdown"] == 202
     assert desktop.backend_running(settings, timeout=0.5) is False
+
+
+def test_desktop_shutdown_is_bounded_when_a_request_never_finishes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Eine nie endende Anfrage darf das Beenden nicht ewig aufhalten (sonst bleibt die Sperre belegt)."""
+    import asyncio
+    import socket
+    import threading
+    import urllib.request
+
+    from aicc import main
+
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    dist = tmp_path / "dist"
+    dist.mkdir()
+    (dist / "index.html").write_text("<title>AI Command Center</title>", encoding="utf-8")
+    migrate_db(f"sqlite:///{tmp_path / 'd.db'}")
+    settings = Settings(
+        port=port,
+        database_url=f"sqlite:///{tmp_path / 'd.db'}",
+        runs_dir=str(tmp_path / "runs"),
+        hook_token_file=str(tmp_path / "t"),
+        worktrees_dir=str(tmp_path / "wt"),
+        frontend_dist=str(dist),
+        log_json=False,
+    )
+    real_create_app = main.create_app
+
+    def create_app_with_hang(s: Settings):  # type: ignore[no-untyped-def]
+        app = real_create_app(s)
+
+        async def hang() -> None:
+            await asyncio.sleep(3600)
+
+        app.add_api_route("/api/test-hang", hang)
+        app.router.routes.insert(0, app.router.routes.pop())  # vor die Oberfläche (Catch-all)
+        return app
+
+    hanging = socket.socket()
+
+    def fake_open(s: Settings, url: str) -> str:
+        hanging.connect(("127.0.0.1", port))
+        hanging.sendall(f"GET /api/test-hang HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n".encode())
+        req = urllib.request.Request(  # noqa: S310 - feste lokale Testadresse
+            url + "api/system/shutdown", method="POST", headers={"X-AICC-Client": "test"}
+        )
+        with urllib.request.urlopen(req, timeout=5) as resp:  # noqa: S310
+            assert resp.status == 202
+        return "ok"
+
+    monkeypatch.setattr(main, "create_app", create_app_with_hang)
+    monkeypatch.setattr(desktop, "open_window", fake_open)
+    monkeypatch.setattr(desktop, "SHUTDOWN_TIMEOUT", 1)
+    result: dict[str, int] = {}
+    t = threading.Thread(target=lambda: result.setdefault("rc", desktop.run(settings)), daemon=True)
+    t.start()
+    t.join(15)
+    hanging.close()
+    assert not t.is_alive(), "run() hängt beim Beenden"
+    assert result["rc"] == 0
+    assert desktop.backend_running(settings, timeout=0.5) is False
