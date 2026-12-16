@@ -153,6 +153,18 @@ def test_timeout_retried_until_limit_then_failed(
     assert task_row is not None and task_row.attempts == 3
     assert "Versuchslimit 3/3" in (task_row.status_reason or "")
 
+    # Oberfläche: Versuche und Fehlerart kommen über die API (neueste zuerst).
+    api_runs = client.get(f"/api/tasks/{task['id']}/runs").json()
+    assert [r["id"] for r in api_runs] == [r.id for r in reversed(runs)]
+    assert [(r["attempt"], r["retry_of"]) for r in api_runs] == [
+        (3, runs[1].id),
+        (2, runs[0].id),
+        (None, None),
+    ]
+    assert {r["failure_kind"] for r in api_runs} == {"timed_out"}
+    detail = client.get(f"/api/tasks/{task['id']}").json()
+    assert (detail["attempts"], detail["round_attempts"], detail["max_run_attempts"]) == (3, 3, 3)
+
     # Erst nach Neuplanung (Rücksetzpunkt failed → planned) gibt es eine neue Runde.
     _set_status(session, task["id"], TaskStatus.PLANNED)
     assert attempts.round_attempts(session, task["id"]) == 0
@@ -245,6 +257,8 @@ def test_failed_retry_start_keeps_task_blocked(
     skipped = _events(session, task["id"], "run.retry_skipped")
     assert len(skipped) == 1
     assert "Agent pausiert (Test)" in skipped[0].data["details"]
+    (api_run,) = client.get(f"/api/tasks/{task['id']}/runs").json()
+    assert api_run["retry_skipped_reason"] == skipped[0].data["reason"] != ""
 
 
 def test_no_retry_while_shutting_down(

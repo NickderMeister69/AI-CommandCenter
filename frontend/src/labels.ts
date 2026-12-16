@@ -9,6 +9,8 @@ import type {
   ProjectStatus,
   RiskLevel,
   RunStatus,
+  FailureKind,
+  RoutingDecisionKind,
   SessionPhase,
   SessionState,
   TaskCategory,
@@ -99,6 +101,26 @@ export const messageTypeLabel: Record<MessageType, string> = {
   status: "Status",
   note: "Notiz",
 };
+
+export const failureKindLabel: Record<FailureKind, string> = {
+  spawn_failed: "Start fehlgeschlagen",
+  exit_nonzero: "Exitcode ungleich 0",
+  timed_out: "Zeitlimit",
+  interrupted: "unterbrochen",
+  internal_error: "interner Fehler",
+  cancelled: "abgebrochen",
+};
+
+export const decisionLabel: Record<RoutingDecisionKind, string> = {
+  delegate: "Delegieren",
+  self: "Selbst (Fallback)",
+  decompose: "Zerlegen",
+  ask: "Rückfrage",
+};
+
+export const complexityLabel = { simple: "einfach", normal: "normal", complex: "komplex" } as const;
+
+export const modelHintLabel = { local: "lokales Modell", sonnet: "Sonnet", opus: "Opus" } as const;
 
 export const runStatusLabel: Record<RunStatus, string> = {
   queued: "wartet auf Start",

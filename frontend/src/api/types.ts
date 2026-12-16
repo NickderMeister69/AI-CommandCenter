@@ -173,6 +173,33 @@ export interface Run {
   created_at: string;
   started_at: string | null;
   ended_at: string | null;
+  failure_kind: FailureKind | null;
+  /** Aus den Ereignissen run.retry / run.retry_skipped abgeleitet (ADR 0028). */
+  retry_of: string | null;
+  attempt: number | null;
+  retry_skipped_reason: string | null;
+}
+
+export type FailureKind = "spawn_failed" | "exit_nonzero" | "timed_out" | "interrupted" | "internal_error" | "cancelled";
+
+export type RoutingDecisionKind = "delegate" | "self" | "decompose" | "ask";
+
+export interface RoutingDecision {
+  id: string;
+  session_id: string | null;
+  agent_id: string | null;
+  agent: string | null;
+  category: TaskCategory;
+  risk_level: RiskLevel;
+  complexity: "simple" | "normal" | "complex";
+  parts: number;
+  open_questions: number;
+  decision: RoutingDecisionKind;
+  reason: string;
+  required_level: ReleaseLevel;
+  model_hint: "local" | "sonnet" | "opus";
+  escalation_reasons: string[];
+  created_at: string;
 }
 
 export interface RunLog {
@@ -235,6 +262,9 @@ export interface Task {
 export interface TaskDetail extends Task {
   assignments: Assignment[];
   checks: QualityCheck[];
+  attempts: number;
+  round_attempts: number;
+  max_run_attempts: number;
 }
 
 export interface Gate {

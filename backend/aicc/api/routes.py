@@ -25,6 +25,7 @@ from aicc.domain.enums import ActorKind, ObservedStatus, ProjectStatus, TaskCate
 from aicc.domain.paths import path_key
 from aicc.models import (
     ClaudeProfile,
+    Event,
     ObservedAgent,
     ObservedDelegation,
     ObservedSession,
@@ -77,6 +78,7 @@ from aicc.schemas import (
     ProjectUpdate,
     ReviewRequest,
     RouteRequest,
+    RoutingDecisionRead,
     RunLog,
     RunRead,
     SessionStateRead,
@@ -95,6 +97,7 @@ from aicc.schemas import (
 from aicc.services import (
     agents,
     approvals,
+    attempts,
     benchmark,
     claude_accounts,
     events,
@@ -153,6 +156,9 @@ def _task_detail(session: Session, task: Task) -> TaskDetail:
         **base.model_dump(),
         assignments=[AssignmentRead.model_validate(a) for a in tasks.assignments_of(session, task.id)],
         checks=[CheckRead.model_validate(c) for c in task.checks],
+        attempts=task.attempts,
+        round_attempts=attempts.round_attempts(session, task.id),
+        max_run_attempts=attempts.MAX_RUN_ATTEMPTS,
     )
 
 
@@ -467,7 +473,28 @@ def decide_approval(approval_id: str, body: ApprovalDecision, session: SessionDe
 def list_runs(task_id: str, session: SessionDep) -> list[RunRead]:
     tasks.get(session, task_id)
     rows = session.scalars(select(Run).where(Run.task_id == task_id).order_by(Run.created_at.desc()))
-    return [RunRead.model_validate(r) for r in rows]
+    retries: dict[str, dict[str, Any]] = {}
+    skipped: dict[str, str] = {}
+    for ev in session.scalars(
+        select(Event).where(Event.task_id == task_id, Event.type.in_(("run.retry", "run.retry_skipped")))
+    ):
+        if ev.type == "run.retry" and ev.data.get("run_id"):
+            retries[ev.data["run_id"]] = ev.data
+        elif ev.type == "run.retry_skipped" and ev.data.get("retry_of"):
+            skipped[ev.data["retry_of"]] = str(ev.data.get("reason") or "")
+    result = []
+    for r in rows:
+        retry = retries.get(r.id, {})
+        result.append(
+            RunRead.model_validate(r).model_copy(
+                update={
+                    "retry_of": retry.get("retry_of"),
+                    "attempt": retry.get("attempt"),
+                    "retry_skipped_reason": skipped.get(r.id),
+                }
+            )
+        )
+    return result
 
 
 @router.post("/tasks/{task_id}/runs", response_model=RunRead, status_code=202)
@@ -958,6 +985,16 @@ def orchestrator_route(body: RouteRequest, session: SessionDep) -> dict[str, Any
         parts=body.parts,
         open_questions=len(body.open_questions),
     )
+
+
+@router.get("/routing-decisions", response_model=list[RoutingDecisionRead])
+def routing_decisions(
+    session: SessionDep,
+    session_id: Annotated[str | None, Query(max_length=100)] = None,
+    limit: Annotated[int, Query(ge=1, le=500)] = 100,
+) -> list[dict[str, Any]]:
+    # Nur lesend für die Oberfläche; das Hook-Token bleibt beim Orchestrator-Endpunkt.
+    return policy.decisions(session, session_id=session_id, limit=limit)
 
 
 @orch.get("/routing-decisions")

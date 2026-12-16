@@ -16,6 +16,7 @@ const nav = [
   { to: "/projects", label: "Projekte", icon: "projects" as IconName },
   { to: "/usage", label: "Verbrauch", icon: "usage" as IconName },
   { to: "/benchmark", label: "Benchmark", icon: "benchmark" as IconName },
+  { to: "/routing", label: "Routing", icon: "routing" as IconName },
 ];
 
 // Bereiche aus der Projektanweisung, die noch nicht umgesetzt sind – sichtbar, aber ehrlich markiert.

@@ -269,3 +269,7 @@ def test_routing_decision_is_stored_and_linked_to_the_session(client: TestClient
     everything = client.get("/api/orchestrator/routing-decisions", headers=headers).json()
     assert {d["id"] for d in everything} == {first["routing_id"], second["routing_id"]}
     assert client.get("/api/orchestrator/routing-decisions").status_code in {401, 403}
+    # Oberfläche: gleiche Daten ohne Hook-Token, nur lesend.
+    assert client.get("/api/routing-decisions?session_id=s-orch").json() == mine
+    assert len(client.get("/api/routing-decisions?limit=1").json()) == 1
+    assert client.get("/api/routing-decisions?limit=0").status_code == 422

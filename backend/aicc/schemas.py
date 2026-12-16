@@ -209,6 +209,11 @@ class RunRead(ORMModel):
     created_at: datetime
     started_at: datetime | None
     ended_at: datetime | None
+    failure_kind: str | None = None
+    # Aus den Ereignissen run.retry / run.retry_skipped abgeleitet (ADR 0028).
+    retry_of: str | None = None
+    attempt: int | None = None
+    retry_skipped_reason: str | None = None
 
 
 class RunLog(BaseModel):
@@ -297,6 +302,27 @@ class TaskRead(ORMModel):
 class TaskDetail(TaskRead):
     assignments: list[AssignmentRead] = Field(default_factory=list)
     checks: list[CheckRead] = Field(default_factory=list)
+    attempts: int = 0
+    round_attempts: int = 0
+    max_run_attempts: int = 0
+
+
+class RoutingDecisionRead(ORMModel):
+    id: str
+    session_id: str | None
+    agent_id: str | None
+    category: str
+    risk_level: str
+    complexity: str
+    parts: int
+    open_questions: int
+    decision: str
+    reason: str
+    required_level: str
+    model_hint: str
+    escalation_reasons: list[str]
+    agent: str | None
+    created_at: datetime
 
 
 class GateRead(BaseModel):

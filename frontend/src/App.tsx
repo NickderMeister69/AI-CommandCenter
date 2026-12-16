@@ -11,6 +11,7 @@ const Monitor = lazy(() => import("./pages/Monitor").then((m) => ({ default: m.M
 const Network = lazy(() => import("./pages/Network").then((m) => ({ default: m.Network })));
 const Projects = lazy(() => import("./pages/Projects").then((m) => ({ default: m.Projects })));
 const Benchmark = lazy(() => import("./pages/Benchmark").then((m) => ({ default: m.Benchmark })));
+const Routing = lazy(() => import("./pages/Routing").then((m) => ({ default: m.Routing })));
 const TaskDetail = lazy(() => import("./pages/TaskDetail").then((m) => ({ default: m.TaskDetail })));
 const Tasks = lazy(() => import("./pages/Tasks").then((m) => ({ default: m.Tasks })));
 const Usage = lazy(() => import("./pages/Usage").then((m) => ({ default: m.Usage })));
@@ -30,6 +31,7 @@ export function App() {
             <Route path="claude-code" element={<ClaudeCode />} />
             <Route path="usage" element={<Usage />} />
             <Route path="benchmark" element={<Benchmark />} />
+            <Route path="routing" element={<Routing />} />
             <Route path="*" element={<p className="text-slate-400">Seite nicht gefunden.</p>} />
           </Route>
         </Routes>

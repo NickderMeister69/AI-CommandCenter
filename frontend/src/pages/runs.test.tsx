@@ -10,6 +10,7 @@ const run = {
   working_directory: "C:\\proj", command: ["python", "agent.py", "< Aufgabenbeschreibung über stdin"],
   pid: 4711, exit_code: 0, error: null, output_lines: 2, created_at: "2026-12-08T08:00:00+00:00",
   started_at: "2026-12-08T08:00:00+00:00", ended_at: "2026-12-08T08:00:05+00:00",
+  failure_kind: null, retry_of: null, attempt: null, retry_skipped_reason: null,
 };
 
 function routes(over: Record<string, unknown> = {}) {
@@ -101,5 +102,40 @@ describe("Project Hub", () => {
     const body = JSON.parse(String(call?.[1]?.body));
     expect(body.check_commands[0].command).toEqual(["uv", "run", "pytest", "-k", "nicht langsam"]);
     expect(body.path).toBe("C:\\proj");
+  });
+
+  it("zeigt Versuche, Fehlerklasse, Wiederholung und Grund für ausgelassene Wiederholung", async () => {
+    const first = { ...run, id: "r1aaaaaaaa", status: "failed", exit_code: 1, failure_kind: "exit_nonzero", attempt: 1,
+      error: "Exitcode 1" };
+    const retry = { ...run, id: "r2", status: "timed_out", exit_code: null, failure_kind: "timed_out", attempt: 2,
+      retry_of: "r1aaaaaaaa", retry_skipped_reason: "Zeitlimit: keine automatische Wiederholung", error: "Zeitlimit" };
+    mockFetch(
+      routes({
+        "/api/tasks/t1": taskFixture({ status: "assigned", attempts: 2, round_attempts: 2, max_run_attempts: 3 }),
+        "/api/agents": [agentFixture({ model: "qwen3:8b" })],
+        "/api/tasks/t1/runs": [retry, first],
+        "/api/runs/r2/log?tail=1000": { run_id: "r2", lines: [], total_lines: 0, truncated: false },
+      }),
+    );
+    renderAt("/tasks/t1", "/tasks/:id", <TaskDetail />);
+    expect(await screen.findByText("Versuche dieser Runde: 2/3 · insgesamt 2")).toBeInTheDocument();
+    expect(screen.getByText("Versuch 2/3")).toBeInTheDocument();
+    expect(screen.getByText("Versuch 1/3")).toBeInTheDocument();
+    expect(screen.getByText("Wiederholung von r1aaaaaa")).toBeInTheDocument();
+    expect(screen.getByText(/Wiederholung nicht gestartet: Zeitlimit/)).toBeInTheDocument();
+    expect(screen.getByText(/aktuelles Modell des Agenten: qwen3:8b/)).toBeInTheDocument();
+  });
+
+  it("alter Lauf ohne Versuchsdaten zeigt keine Versuchsangaben", async () => {
+    mockFetch(
+      routes({
+        "/api/tasks/t1/runs": [run],
+        "/api/runs/r1/log?tail=1000": { run_id: "r1", lines: [], total_lines: 0, truncated: false },
+      }),
+    );
+    renderAt("/tasks/t1", "/tasks/:id", <TaskDetail />);
+    await screen.findByLabelText("Ausgabe des Laufs");
+    expect(screen.queryByText(/^Versuch \d/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Wiederholung/)).not.toBeInTheDocument();
   });
 });

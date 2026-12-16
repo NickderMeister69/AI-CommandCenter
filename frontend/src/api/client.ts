@@ -26,6 +26,7 @@ import type {
   QualityCheck,
   RecipientKind,
   RiskLevel,
+  RoutingDecision,
   Run,
   RunLog,
   Task,
@@ -149,6 +150,8 @@ export const api = {
   benchmarkTasks: () => request<BenchmarkTask[]>("/api/benchmark/tasks"),
   benchmarkRuns: () => request<BenchmarkRun[]>("/api/benchmark/runs"),
   benchmarkProfiles: () => request<AgentProfile[]>("/api/benchmark/profiles"),
+  routingDecisions: (sessionId = "") =>
+    request<RoutingDecision[]>(`/api/routing-decisions${sessionId ? `?session_id=${encodeURIComponent(sessionId)}` : ""}`),
   startBenchmark: (body: { agent_id: string; category?: TaskCategory | null; repeat: number }) =>
     post<{ queued: number }>("/api/benchmark/runs", body),
   setLevel: (agentId: string, category: TaskCategory, level: ReleaseLevel, reason: string) =>

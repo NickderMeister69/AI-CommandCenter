@@ -66,6 +66,14 @@ const icons = {
       <path d="M3 20h18" />
     </Icon>
   ),
+  routing: (
+    <Icon>
+      <circle cx="6" cy="12" r="2" />
+      <circle cx="18" cy="6" r="2" />
+      <circle cx="18" cy="18" r="2" />
+      <path d="M8 12h3c2 0 3-6 5-6M11 12c2 0 3 6 5 6" />
+    </Icon>
+  ),
   network: (
     <Icon>
       <circle cx="12" cy="12" r="2.5" />

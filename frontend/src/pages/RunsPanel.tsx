@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "../api/client";
 import type { Agent, Run, TaskDetail } from "../api/types";
 import { Badge, buttonCls, Empty, ErrorBox, ghostButtonCls } from "../components/ui";
-import { formatTime, runStatusLabel } from "../labels";
+import { failureKindLabel, formatTime, runStatusLabel } from "../labels";
 import { useLiveQuery } from "../live";
 
 const runTone = {
@@ -102,6 +102,11 @@ export function RunsPanel({ task, agent }: { task: TaskDetail; agent: Agent | un
       </div>
       <ErrorBox error={error ?? runs.error} />
 
+      {list.length > 0 && (
+        <p className="text-xs text-slate-400">
+          Versuche dieser Runde: {task.round_attempts}/{task.max_run_attempts} · insgesamt {task.attempts}
+        </p>
+      )}
       {list.length === 0 ? (
         <Empty>Noch keine Läufe.</Empty>
       ) : (
@@ -118,6 +123,13 @@ export function RunsPanel({ task, agent }: { task: TaskDetail; agent: Agent | un
                   <span className="text-xs text-slate-400">Dauer {duration(r)}</span>
                   {r.exit_code !== null && <span className="text-xs text-slate-400">Exitcode {r.exit_code}</span>}
                   {r.ended_at && <span className="text-xs text-slate-500">{r.output_lines} Zeilen</span>}
+                  {r.failure_kind && <Badge kind="bad">{failureKindLabel[r.failure_kind]}</Badge>}
+                  {r.attempt !== null && (
+                    <span className="text-xs text-slate-400">
+                      Versuch {r.attempt}/{task.max_run_attempts}
+                    </span>
+                  )}
+                  {r.retry_of && <span className="text-xs text-slate-500">Wiederholung von {r.retry_of.slice(0, 8)}</span>}
                 </button>
               </li>
             ))}
@@ -127,7 +139,16 @@ export function RunsPanel({ task, agent }: { task: TaskDetail; agent: Agent | un
               <p className="font-mono text-xs break-all text-slate-400">
                 {shown.working_directory} $ {shown.command.join(" ")}
               </p>
+              {agent && (
+                <p className="text-xs text-slate-400">
+                  Agent {agent.name}
+                  {agent.model ? ` · aktuelles Modell des Agenten: ${agent.model}` : ""}
+                </p>
+              )}
               {shown.error && <p className="text-sm text-rose-300">{shown.error}</p>}
+              {shown.retry_skipped_reason && (
+                <p className="text-sm text-amber-300">Wiederholung nicht gestartet: {shown.retry_skipped_reason}</p>
+              )}
               <RunOutput run={shown} />
             </div>
           )}
