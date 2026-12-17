@@ -80,6 +80,9 @@ class RunRequest:
     working_directory: str
     messages: list[str] = field(default_factory=list)  # an den Agenten/das Team gerichtete Nachrichten
     permissions: tuple[str, ...] = ()  # Berechtigungen des Agenten (z. B. für Werkzeugfreigaben)
+    # Zustellnachweis (ADR 0004): ruft der Adapter auf, sobald der Agent nachweislich auf den Kontext
+    # geantwortet hat (erstes fachliches Ausgabeereignis). Zeilen/Rauschen/Fehlerausgaben zählen nicht.
+    on_delivered: Callable[[], None] | None = field(default=None, compare=False, repr=False)
 
     def as_prompt(self) -> str:
         parts = [f"# Aufgabe: {self.title}", "", f"Kategorie: {self.category}", ""]
@@ -106,6 +109,9 @@ class OutputParser(abc.ABC):
     Gespeichert und live angezeigt werden nur die Zeilen, die `feed` zurückgibt. `finish` ergänzt das
     Prozessergebnis um das, was nur der Agent kennt: eigentliche Antwort, Fehler, Verbrauch.
     """
+
+    # Wird True, sobald der Agent nachweislich fachlich geantwortet hat (Zustellnachweis, ADR 0004).
+    delivered: bool = False
 
     @abc.abstractmethod
     def feed(self, raw: str) -> list[str]: ...

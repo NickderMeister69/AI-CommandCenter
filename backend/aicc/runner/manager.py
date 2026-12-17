@@ -41,6 +41,7 @@ from aicc.domain.enums import (
     CheckStatus,
     FailureKind,
     MeasurementQuality,
+    MessageStatus,
     MessageType,
     ProjectStatus,
     RecipientKind,
@@ -96,6 +97,7 @@ class RunManager:
         `benchmark` (intern, nur der Benchmark-Dienst): erlaubt den Start in einem archivierten Projekt,
         wenn die Aufgabe zu einem Benchmark-Lauf gehört (ADR 0029). Über die API nicht erreichbar.
         """
+        team.ensure_delivery_tracking(session)  # Stichtag des Zustellnachweises (ADR 0004)
         task = tasks.get(session, task_id)
         startable = _STARTABLE | {TaskStatus.BLOCKED} if retry_of else _STARTABLE
         if task.status not in startable:
@@ -172,17 +174,16 @@ class RunManager:
                 if wt is not None:
                     workdir = worktrees.workdir(wt)
 
+            context = self._context(session, task.id, agent.id)
             request = RunRequest(
                 task_id=task.id,
                 title=task.title,
                 description="\n\n".join(p for p in (task.description, team.briefing(session, task)) if p),
                 category=task.category.value,
                 working_directory=workdir,
-                messages=[
-                    *team.context(session, task, agent.id),
-                    *self._context_messages(session, task.id, agent.id),
-                ],
+                messages=[*team.context(session, task, agent.id), *(text for text, _ in context)],
                 permissions=tuple(agent.permissions),
+                on_delivered=self._delivery_marker([mid for _, mid in context if mid is not None]),
             )
             if isinstance(adapter, DirectAdapter):
                 plan = None
@@ -265,7 +266,7 @@ class RunManager:
                 parser = adapter.output_parser() if not isinstance(adapter, DirectAdapter) else None
                 thread = threading.Thread(
                     target=self._execute_run,
-                    args=(run.id, spec, cancel, parser),
+                    args=(run.id, spec, cancel, parser, request.on_delivered),
                     name=f"aicc-run-{run.id[:8]}",
                     daemon=True,
                 )
@@ -510,8 +511,13 @@ class RunManager:
         return problems
 
     @staticmethod
-    def _context_messages(session: Session, task_id: str, agent_id: str) -> list[str]:
-        """Nur Nachrichten an diesen Agenten oder das Team – keine kompletten Verläufe."""
+    def _context(session: Session, task_id: str, agent_id: str) -> list[tuple[str, str | None]]:
+        """Nur Nachrichten an diesen Agenten oder das Team – keine kompletten Verläufe.
+
+        Je Nachricht (Text, ID); die ID nur bei direkt an den Agenten gerichteten Nachrichten – nur diese
+        werden nach dem Zustellnachweis auf „delivered“ gesetzt (Team-Nachrichten bleiben „stored“).
+        Text und ID stammen aus derselben Abfrage: eine später eingetroffene Nachricht wird nie markiert.
+        """
         rows = session.scalars(
             select(Message)
             .where(Message.task_id == task_id)
@@ -521,7 +527,42 @@ class RunManager:
             )
             .order_by(Message.created_at, Message.id)
         )
-        return [f"[{team.sender_label(session, m)}/{m.message_type.value}] {m.content}" for m in rows]
+        return [
+            (
+                f"[{team.sender_label(session, m)}/{m.message_type.value}] {m.content}",
+                m.id if m.recipient_kind == RecipientKind.AGENT else None,
+            )
+            for m in rows
+        ]
+
+    def _delivery_marker(self, message_ids: list[str]) -> Callable[[], None] | None:
+        """Zustellnachweis (ADR 0004): setzt die Nachrichten des Laufkontexts auf „delivered“.
+
+        Idempotent (nur „stored“ wird geändert, einmal je Lauf) und fehlertolerant: ein Fehler wird nur
+        protokolliert und lässt den Lauf nie scheitern; die Nachricht bleibt dann „stored“ (Zustellung
+        wird bei Bedarf wiederholt statt fälschlich als erfolgt zu gelten).
+        """
+        if not message_ids:
+            return None
+        done = False
+
+        def mark() -> None:
+            nonlocal done
+            if done:
+                return
+            try:
+                with self._session() as s:
+                    s.execute(
+                        update(Message)
+                        .where(Message.id.in_(message_ids), Message.status == MessageStatus.STORED)
+                        .values(status=MessageStatus.DELIVERED)
+                    )
+                    s.commit()
+                done = True
+            except Exception:
+                log.exception("Zustellmarkierung fehlgeschlagen", extra={"messages": len(message_ids)})
+
+        return mark
 
     def _session(self) -> Session:
         return self._factory()
@@ -532,13 +573,14 @@ class RunManager:
         spec: ProcessSpec,
         cancel: threading.Event,
         parser: OutputParser | None = None,
+        on_delivered: Callable[[], None] | None = None,
     ) -> None:
         try:
             with self._slots:
                 if cancel.is_set():
                     outcome = ProcessOutcome(None, False, True, 0, 0, "", error=None)
                 else:
-                    outcome = self._run_with_streaming(run_id, spec, cancel, parser)
+                    outcome = self._run_with_streaming(run_id, spec, cancel, parser, on_delivered)
             self._finalize_run(run_id, outcome)
         except Exception:  # Der Lauf darf nie in einem unklaren Zustand hängen bleiben
             log.exception("Lauf fehlgeschlagen", extra={"run_id": run_id})
@@ -660,6 +702,7 @@ class RunManager:
         spec: ProcessSpec,
         cancel: threading.Event,
         parser: OutputParser | None = None,
+        on_delivered: Callable[[], None] | None = None,
     ) -> ProcessOutcome:
         def work(on_line: Callable[[str], None], on_start: Callable[[int], None]) -> ProcessOutcome:
             def sink(raw: str) -> None:
@@ -668,6 +711,8 @@ class RunManager:
                     return
                 for line in parser.feed(raw):
                     on_line(line)
+                if on_delivered is not None and parser.delivered:
+                    on_delivered()  # idempotent; Nachweis nur über den Parser, nicht über bloße Zeilen
 
             outcome = run_process(
                 spec,

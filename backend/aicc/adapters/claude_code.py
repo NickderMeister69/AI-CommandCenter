@@ -284,6 +284,7 @@ class StreamJsonParser(OutputParser):
         if kind == "system":
             return self._out(self._system(event))
         if kind == "assistant":
+            self.delivered = True  # erste Modellantwort = Kontext wurde verarbeitet
             return self._out(self._assistant(event))
         if kind == "user":
             return self._out(self._user(event))

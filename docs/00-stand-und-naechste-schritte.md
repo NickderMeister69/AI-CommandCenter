@@ -39,7 +39,7 @@ Dieses Dokument ist der Einstiegspunkt: Was ist erledigt, was ist geprüft, was 
 | 5 | Aufgabe erstellen | ✅ |
 | 6 | Aufgabe einem Agenten zuweisen | ✅ mit Pflichtbegründung |
 | 7 | Aufgabenstatus verfolgen | ✅ live |
-| 8 | Nachrichten speichern | ✅ – Status „gespeichert, nicht zugestellt“, solange kein Adapter existiert |
+| 8 | Nachrichten speichern | ✅ – Status „gespeichert, nicht zugestellt“, bis der Adapter die erste Ausgabe liefert, dann „zugestellt“ (ADR 0004) |
 | 9 | Ergebnisse anzeigen | ✅ |
 | 10 | Ereignisse nachvollziehbar protokollieren | ✅ append-only |
 

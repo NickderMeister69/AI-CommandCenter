@@ -103,7 +103,7 @@ class BenchmarkTask:
         if with_folder:
             return f"{self.prompt}\n\nDie Dateien liegen im Arbeitsordner. Ergebnis gehört in `{target}`."
         parts = [self.prompt, "", "Ausgangsdateien:"]
-        for path in sorted(p for p in (self.folder / "fixture").rglob("*") if p.is_file()):
+        for path in sorted(_input_files(self.folder / "fixture")):
             rel = path.relative_to(self.folder / "fixture").as_posix()
             parts += ["", f"`{rel}`:", "```python", path.read_text(encoding="utf-8").rstrip(), "```"]
         parts += [
@@ -121,6 +121,15 @@ class BenchmarkTask:
             "checks": len(self.expect) + len(self.forbid),
             "kind": "code" if self.code else "text",
         }
+
+
+def _input_files(folder: Path) -> list[Path]:
+    """Eingabedateien eines Ordners; erzeugte Caches (`__pycache__`, `.pyc`) gehören nicht dazu."""
+    return [
+        p
+        for p in folder.rglob("*")
+        if p.is_file() and "__pycache__" not in p.parts and p.suffix not in {".pyc", ".pyo"}
+    ]
 
 
 def _rules(raw: Any, where: str) -> list[dict[str, Any]]:
@@ -156,8 +165,7 @@ def load_all(root: Path) -> list[BenchmarkTask]:
         files = sorted(
             (p.relative_to(folder).as_posix(), p.read_text(encoding="utf-8"))
             for sub in ("fixture", "hidden_tests", "mutants")
-            for p in (folder / sub).rglob("*")
-            if p.is_file()
+            for p in _input_files(folder / sub)
         )
         digest = hashlib.sha256(
             json.dumps([prompt, expect, forbid, code, files], ensure_ascii=False, sort_keys=True).encode()

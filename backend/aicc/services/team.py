@@ -16,13 +16,20 @@ from __future__ import annotations
 import re
 import threading
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from aicc.domain.enums import ACTIVE_RUN_STATES, ActorKind, MessageType, RecipientKind, TaskStatus
+from aicc.domain.enums import (
+    ACTIVE_RUN_STATES,
+    ActorKind,
+    MessageStatus,
+    MessageType,
+    RecipientKind,
+    TaskStatus,
+)
 from aicc.models import Agent, Event, Message, Run, Task, utcnow
 from aicc.schemas import TaskTransition
 from aicc.services import events, messages, tasks
@@ -184,10 +191,34 @@ def _auto_runs(session: Session, parent_id: str) -> int:
     )
 
 
+TRACKING_EVENT = "team.delivery_tracking"
+
+
+def ensure_delivery_tracking(session: Session) -> None:
+    """Hält fest, ab wann Nachrichten einen Zustellstatus haben (einmalig, beim ersten Lauf/`advance`).
+
+    Übergangslogik ohne Datenmigration (ADR 0004): Nachrichten *vor* diesem Zeitpunkt wurden nie auf
+    „delivered“ gesetzt; für sie gilt weiter die alte Zeitregel (späterer Lauf ⇒ zugestellt). Der Zeitpunkt
+    ist der erste Lauf bzw. `advance` mit dieser Logik – also zwangsläufig nach dem Deployment (bewusst
+    nicht beim Start, damit dort keine Ereignisse entstehen). Der Aufrufer committet mit seiner Transaktion.
+    Die
+    Übergangsregel läuft von selbst aus, weil `advance` nur Nachrichten der letzten 2 Tage betrachtet.
+    """
+    if session.scalar(select(Event.id).where(Event.type == TRACKING_EVENT).limit(1)) is None:
+        events.record(session, TRACKING_EVENT, actor_kind=ActorKind.SYSTEM, data={"adr": "0004"})
+        session.flush()
+
+
+def _tracking_since(session: Session) -> datetime | None:
+    return session.scalar(select(func.min(Event.created_at)).where(Event.type == TRACKING_EVENT))
+
+
 def advance(session: Session, runner: RunManager) -> list[str]:
     """Teilaufgaben mit unbeantworteter Frage/Antwort und freiem Agenten erneut starten (Task-IDs)."""
     started: list[str] = []
     with _LOCK:
+        ensure_delivery_tracking(session)
+        since = _tracking_since(session)  # None ⇒ alles gilt als Altbestand (alte Zeitregel)
         pending = session.scalars(
             select(Message)
             .join(Task, Task.id == Message.task_id)
@@ -205,9 +236,13 @@ def advance(session: Session, runner: RunManager) -> list[str]:
             task = session.get(Task, msg.task_id)
             if task is None or task.id in started or task.parent_id is None:
                 continue
-            last = session.scalar(select(func.max(Run.created_at)).where(Run.task_id == task.id))
-            if last is not None and last >= msg.created_at:
-                continue  # schon in einem späteren Lauf zugestellt
+            if since is not None and msg.created_at >= since:
+                if msg.status is not MessageStatus.STORED:
+                    continue  # nachweislich zugestellt (Zustellnachweis des Adapters, ADR 0004)
+            else:  # Altbestand ohne Zustellstatus: alte Zeitregel (läuft nach 2 Tagen aus)
+                last = session.scalar(select(func.max(Run.created_at)).where(Run.task_id == task.id))
+                if last is not None and last >= msg.created_at:
+                    continue
             if task.status not in {TaskStatus.IN_REVIEW, TaskStatus.IN_PROGRESS, TaskStatus.ASSIGNED}:
                 continue
             busy = session.scalar(

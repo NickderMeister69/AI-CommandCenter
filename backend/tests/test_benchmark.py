@@ -592,3 +592,18 @@ def test_cancelled_failures_still_demote_and_count(
     assert (p["real_failed"], p["real_finished"]) == (3, 4)
     assert p["finished"] == 4  # Basis der Korrekturquote enthält die abgebrochenen Fehlschläge
     assert benchmark.refresh_level(session, agent["id"], cat) is ReleaseLevel.ASSISTED
+
+
+def test_load_all_ignores_generated_caches(tmp_path: Path) -> None:
+    """`__pycache__`/`.pyc` (z. B. von Testläufen im Ordner) dürfen weder Fehler noch den Digest ändern."""
+    src = Path(__file__).resolve().parents[2] / "benchmarks"
+    root = tmp_path / "benchmarks"
+    shutil.copytree(src, root, ignore=shutil.ignore_patterns("__pycache__"))
+    before = {t.id: t.fingerprint for t in benchmark.load_all(root)}
+    for hidden in root.glob("*/*/hidden_tests"):
+        cache = hidden / "__pycache__"
+        cache.mkdir()
+        (cache / "x.cpython-312.pyc").write_bytes(b"\xcb\r\r\n\x03\x00\xff")
+    for fixture in root.glob("*/*/fixture"):
+        (fixture / "stray.pyc").write_bytes(b"\xcb\xff")
+    assert {t.id: t.fingerprint for t in benchmark.load_all(root)} == before

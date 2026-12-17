@@ -251,6 +251,7 @@ class OllamaAdapter(DirectAdapter):
         error: str | None = None
         cancelled = timed_out = False
         started = False
+        delivered = False
         while True:
             if cancel.is_set():
                 cancelled = True
@@ -271,6 +272,9 @@ class OllamaAdapter(DirectAdapter):
             if isinstance(payload, dict) and payload.get("error"):
                 error = f"Ollama meldet: {redact(str(payload['error']))[:300]}"
                 break
+            if not delivered and request.on_delivered is not None:
+                delivered = True  # erster gültiger Antwort-Chunk (HTTP 200, kein Fehlerfeld)
+                request.on_delivered()
             content = (
                 ((payload.get("message") or {}).get("content") or "") if isinstance(payload, dict) else ""
             )
