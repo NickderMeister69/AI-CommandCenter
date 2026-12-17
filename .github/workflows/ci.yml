@@ -1,0 +1,64 @@
+# Entwurf: reproduziert die lokale Qualitätsprüfung (scripts/check.ps1) auf GitHub.
+# Läuft nur auf einer frischen, leeren Umgebung: keine Live-Datenbank, keine Secrets, keine Migration von Hand.
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+# Ein Lauf je Branch; ein neuer Push bricht den veralteten Lauf ab.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22" # frontend/package.json verlangt >= 22.12.0
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+
+      # Wie scripts/setup.ps1: exakt nach uv.lock, uv-verwaltetes Python 3.12.
+      - name: Backend-Abhängigkeiten
+        shell: powershell
+        working-directory: backend
+        run: |
+          uv sync --frozen --managed-python --python 3.12
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Frontend-Abhängigkeiten
+        shell: powershell
+        working-directory: frontend
+        run: |
+          npm ci --no-audit --no-fund
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      # Einige Tests legen Git-Repositories mit Commits an (test_worktrees); nur auf dem Runner, nicht im Repository.
+      - name: Git-Identität für Tests
+        shell: powershell
+        run: |
+          git config --global user.name "ci"
+          git config --global user.email "ci@example.invalid"
+
+      # check.ps1 setzt Exitcode 0 nur, wenn alle neun Prüfungen bestehen; er wird hier unverändert durchgereicht.
+      - name: scripts/check.ps1
+        shell: powershell
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
