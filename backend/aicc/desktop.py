@@ -30,7 +30,7 @@ from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from typing import Any
 
-from aicc.config import Settings
+from aicc.config import SHUTDOWN_TIMEOUT, Settings
 
 log = logging.getLogger(__name__)
 WINDOW_TITLE = "AI Command Center"
@@ -254,7 +254,6 @@ def _file_logging(settings: Settings) -> None:
 EXIT_SCHEMA = 3  # wie `aicc migrate`/`serve`: Schema fehlt, ist veraltet oder unbekannt
 EXIT_LOCKED = 4  # wie `aicc migrate`/`serve`: Sperre belegt (Migration oder anderes Backend läuft)
 READY_TIMEOUT = 60  # Sekunden bis zur Bereitschaft des eigenen Servers
-SHUTDOWN_TIMEOUT = 5  # Sekunden, die „Beenden“ auf offene Anfragen/Verbindungen wartet
 
 
 def run(settings: Settings, *, show_window: bool = True) -> int:

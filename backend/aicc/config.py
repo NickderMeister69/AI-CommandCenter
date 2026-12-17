@@ -10,6 +10,10 @@ from pathlib import Path
 from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+SHUTDOWN_TIMEOUT = (
+    5  # Sekunden, die „Beenden“ (Desktop wie `aicc serve`) auf offene Anfragen/Verbindungen wartet
+)
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="AICC_", env_file=".env", extra="ignore")

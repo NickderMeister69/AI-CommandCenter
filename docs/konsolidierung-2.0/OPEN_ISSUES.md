@@ -13,6 +13,7 @@ Kennzeichnung der Belege:
 ## 1. Fehler
 
 ### I-1 Shutdown hängt beim Warten auf Hintergrund-Tasks (P1 → weitgehend behoben)
+- **Stand 2026-12-17 (R1):** `timeout_graceful_shutdown` ist jetzt in `desktop.py` und `aicc serve` über `SHUTDOWN_TIMEOUT` gesetzt; der Lifespan-Shutdown läuft in `try/finally`, `runner.shutdown` in einem Thread, die Schleifen werden abgewartet (Tests in `test_ws_shutdown.py`). Die Ursache des ursprünglichen Hängers bleibt unbelegt.
 - **Stand 2026-12-14:** `a4f2135` behebt die WebSocket-Hypothese: Der Handler liest jetzt bis zur Trennung und bemerkt so den Shutdown (`routes._until_disconnect`, Test `test_ws_shutdown.py`). Nicht umgesetzt: `timeout_graceful_shutdown` in `desktop.py` als Absicherung; der Hänger wurde nicht am Live-System nachgestellt.
 - **Befund:**
   - `desktop.py:277-300` startet uvicorn ohne `timeout_graceful_shutdown` [Code].

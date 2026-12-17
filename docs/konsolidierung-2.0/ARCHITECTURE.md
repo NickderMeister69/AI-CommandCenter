@@ -50,10 +50,10 @@ Die Fakten zum Ist-Stand stehen in [CURRENT_STATE.md](CURRENT_STATE.md). Dieses 
 Der aktuelle Ablauf:
 1. `/api/system/shutdown` → nach 0,5 s `server.should_exit=True` [Code: desktop.py:277-300].
 2. uvicorn schließt alle Verbindungen.
-3. Danach wartet uvicorn **ohne Zeitgrenze** auf noch laufende Request-Tasks: `timeout_graceful_shutdown` ist nicht gesetzt.
-4. Erst danach läuft der Lifespan-Shutdown: Schleifen abbrechen, `runner.shutdown(15 s)`, `engine.dispose()` [Code: main.py:85-106].
+3. Danach wartet uvicorn höchstens `SHUTDOWN_TIMEOUT` (5 s, `aicc/config.py`) auf noch laufende Request-Tasks und bricht sie dann ab. Das gilt für `aicc desktop` und (seit R1) auch für `aicc serve`.
+4. Danach läuft der Lifespan-Shutdown (`main.py`, `_running`) in einem `try/finally`, auch wenn der Lauf mit einer Exception endet: Überwachungsschleifen abbrechen und mit `gather(..., return_exceptions=True)` abwarten, `runner.shutdown(15 s)` in `asyncio.to_thread` (die Ereignisschleife bleibt frei), danach immer `engine.dispose()`. Ein Fehler im Runner-Shutdown wird protokolliert und überspringt `engine.dispose()` nicht.
 
-Hängt Schritt 3, werden Schritt 4 und damit die Bereinigung des Runners nie erreicht. Das ist architektonisch die Ursache dafür, dass Shutdown-Hang und Runner-Bereinigung zusammenhängen. Siehe [OPEN_ISSUES.md](OPEN_ISSUES.md), I-1 und I-2.
+Damit ist Schritt 4 nicht mehr von einem hängenden Schritt 3 abhängig. Siehe [OPEN_ISSUES.md](OPEN_ISSUES.md), I-1 und I-2.
 
 ## 4. Zielarchitektur 2.0 (Vorschlag, nichts davon umgesetzt)
 

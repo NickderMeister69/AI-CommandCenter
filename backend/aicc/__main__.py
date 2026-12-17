@@ -6,7 +6,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from aicc.config import Settings, get_settings
+from aicc.config import SHUTDOWN_TIMEOUT, Settings, get_settings
 from aicc.db import SchemaError, ensure_schema_current, make_engine
 from aicc.logging_setup import configure_logging
 
@@ -221,7 +221,13 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Start verweigert: {exc}", file=sys.stderr)
         return EXIT_SCHEMA
     try:
-        uvicorn.run(app, host=settings.host, port=settings.port, log_config=None)
+        uvicorn.run(
+            app,
+            host=settings.host,
+            port=settings.port,
+            log_config=None,
+            timeout_graceful_shutdown=SHUTDOWN_TIMEOUT,
+        )
     except SystemExit:  # uvicorn beendet jeden Startfehler mit 3 – hier nach Ursache trennen
         if app.state.startup_error:
             print(f"Start verweigert: {app.state.startup_error}", file=sys.stderr)

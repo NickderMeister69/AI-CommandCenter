@@ -134,11 +134,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             )
             if interval
         ]
-        yield
-        for loop in loops:
-            loop.cancel()
-        runner.shutdown()
-        engine.dispose()
+        try:
+            yield
+        finally:
+            # Jeder Schritt einzeln abgesichert: ein Fehler darf die übrigen nicht überspringen lassen.
+            for loop in loops:
+                loop.cancel()
+            await asyncio.gather(*loops, return_exceptions=True)
+            try:
+                # Thread, damit die Ereignisschleife beim Warten auf Läufe (bis 15 s) weiterläuft.
+                await asyncio.to_thread(runner.shutdown)
+            except Exception:
+                log.exception("Runner-Shutdown fehlgeschlagen")
+            finally:
+                engine.dispose()
 
     app = FastAPI(title="AI Command Center", version=__version__, lifespan=lifespan)
     app.state.settings = settings
