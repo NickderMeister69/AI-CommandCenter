@@ -38,11 +38,11 @@ Die Fakten zum Ist-Stand stehen in [CURRENT_STATE.md](CURRENT_STATE.md). Dieses 
    - OTLP-Daten gehen an `telemetry.ingest_logs` (über `asyncio.to_thread`). Sie landen in `ObservedApiRequest`, in den Summen je Sitzung und Sub-Agent und in `ObservedUsageDay`.
 2. **Delegation:**
    - Die Sitzung ruft `route_task` auf und erhält eine Empfehlung.
-   - `delegate_task` legt die Aufgabe an und weist sie zu. Mit `ensure_delegable` werden gesperrte Kategorien abgelehnt.
+   - `delegate_task` legt die Aufgabe an und weist sie zu. `release.ensure_release` lehnt gesperrte Kategorien und zu niedrige Stufen ab (ADR 0031); dieselbe Prüfung läuft bei Zuweisung und Laufstart. Die Komplexität wird an der Aufgabe gespeichert (`tasks.complexity`, Migration 0014); nicht eingestuft (`NULL`) gilt als „complex“ und verlangt `review`, simple/normal reichen mit `assisted`.
    - Der Runner startet einen Thread mit dem passenden Adapter. Das Ergebnis wird gespeichert und der Verbrauch in `UsageRecord` geschrieben.
    - `get_task` und `review_task` bilden den Abschluss: Das Gate setzt SUCCEEDED, oder es gibt eine Ablehnung bzw. FAILED.
 3. **Team:** Eine Oberaufgabe mit Teilaufgaben. Erkannte Marker erzeugen Nachrichten und automatische Folgeläufe (maximal 6).
-4. **Benchmark:** Läufe liefern Ergebnisse je Agent und Kategorie. Daraus folgt die Stufe, und die Stufe steuert `policy` und `ensure_delegable`.
+4. **Benchmark:** Läufe liefern Ergebnisse je Agent und Kategorie. Daraus folgt die Stufe, und die Stufe steuert `policy` und `release.ensure_release`.
 5. **Desktop:** `aicc desktop` startet uvicorn in einem Daemon-Thread und öffnet ein Fenster. Der Tray steuert den Start, die Health-Prüfung und das Beenden.
 
 ## 3. Lebenszyklus und Beenden (Problemzone)

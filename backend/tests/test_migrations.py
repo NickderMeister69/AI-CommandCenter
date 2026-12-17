@@ -22,7 +22,7 @@ def test_migrations_idempotent(tmp_path: Path) -> None:
     run_migrations(engine)
     first = current_revision(engine)
     run_migrations(engine)
-    assert current_revision(engine) == first == "0013"
+    assert current_revision(engine) == first == "0014"
 
 
 def test_upgrade_keeps_existing_data(tmp_path: Path) -> None:
@@ -67,7 +67,7 @@ def test_upgrade_keeps_existing_data(tmp_path: Path) -> None:
             {"n": now},
         )
     run_migrations(engine)
-    assert current_revision(engine) == "0013"
+    assert current_revision(engine) == "0014"
     with engine.connect() as conn:
         assert conn.execute(text("SELECT count(*) FROM task_assignments")).scalar() == 1
         assert conn.execute(text("SELECT count(*) FROM messages")).scalar() == 1
@@ -252,7 +252,7 @@ def test_0010_backfills_attempts_from_run_count(tmp_path: Path) -> None:
         _insert_run(conn, "r2", "t2", "failed")
         _insert_run(conn, "r3", "t2", "succeeded")
     run_migrations(engine)
-    assert current_revision(engine) == "0013"
+    assert current_revision(engine) == "0014"
     with engine.connect() as conn:
         attempts = dict(conn.execute(text("SELECT id, attempts FROM tasks")).all())
         assert attempts == {"t0": 0, "t1": 1, "t2": 2}
@@ -324,7 +324,7 @@ def test_0010_downgrade_and_upgrade_again_keep_data(tmp_path: Path) -> None:
     assert "failure_kind" not in _columns(engine, "runs")
     assert _index_sql(engine) is None
     run_migrations(engine)
-    assert current_revision(engine) == "0013"
+    assert current_revision(engine) == "0014"
     assert _index_sql(engine) is not None
     with engine.connect() as conn:
         assert conn.execute(text("SELECT attempts FROM tasks WHERE id='t1'")).scalar() == 1
@@ -343,3 +343,110 @@ def test_run_failure_kind_is_validated_centrally() -> None:
         assert Run(failure_kind=kind.value).failure_kind == kind.value
     with pytest.raises(ValueError, match="Unbekannte Fehlerart"):
         Run(failure_kind="gibt_es_nicht")
+
+
+def _engine_at(tmp_path: Path, revision: str):  # type: ignore[no-untyped-def]
+    from alembic import command
+
+    from aicc.db import alembic_config
+
+    engine = make_engine(f"sqlite:///{tmp_path / 'm.db'}")
+    command.upgrade(alembic_config(engine), revision)
+    return engine
+
+
+def _seed_0013(engine) -> None:  # type: ignore[no-untyped-def]
+    """Aufgabe mit Teilaufgabe, Abhängigkeit, Läufen und Nachricht – alles hängt per FK an tasks."""
+    from sqlalchemy import text
+
+    with engine.begin() as conn:
+        for t in ("t0", "t1", "t2"):
+            _insert_task(conn, t)
+        conn.execute(text("UPDATE tasks SET parent_id='t0' WHERE id IN ('t1','t2')"))
+        conn.execute(text("INSERT INTO task_dependencies (task_id, depends_on_id) VALUES ('t2','t1')"))
+        _insert_run(conn, "r1", "t1", "succeeded")
+        _insert_run(conn, "r2", "t2", "failed")
+        conn.execute(
+            text(
+                "INSERT INTO messages (id,task_id,sender_kind,recipient_kind,message_type,content,artifacts,"
+                "status,created_at) VALUES ('m1','t0','user','team','note','Hallo','[]','stored',:n)"
+            ),
+            {"n": _NOW},
+        )
+
+
+_COUNT_TABLES = ("tasks", "task_dependencies", "runs", "messages", "agents")
+
+
+def _counts(engine) -> dict[str, int]:  # type: ignore[no-untyped-def]
+    from sqlalchemy import text
+
+    with engine.connect() as conn:
+        sql = {t: text(f"SELECT count(*) FROM {t}") for t in _COUNT_TABLES}  # noqa: S608 - feste Tabellennamen
+        return {t: int(conn.execute(q).scalar_one()) for t, q in sql.items()}
+
+
+def test_0014_adds_nullable_complexity_and_keeps_all_rows(tmp_path: Path) -> None:
+    from sqlalchemy import text
+
+    engine = _engine_at(tmp_path, "0013")
+    _seed_0013(engine)
+    before = _counts(engine)
+    rows_sql = text("SELECT id, parent_id, status, version FROM tasks ORDER BY id")
+    with engine.connect() as conn:
+        tasks_before = conn.execute(rows_sql).all()
+    assert "complexity" not in _columns(engine, "tasks")
+
+    run_migrations(engine)
+
+    assert current_revision(engine) == "0014"
+    assert "complexity" in _columns(engine, "tasks")
+    assert _counts(engine) == before
+    with engine.connect() as conn:
+        assert conn.execute(rows_sql).all() == tasks_before
+        # Kein Backfill: der Altbestand bleibt nicht eingestuft.
+        assert conn.execute(text("SELECT count(*) FROM tasks WHERE complexity IS NOT NULL")).scalar() == 0
+        assert conn.exec_driver_sql("PRAGMA foreign_keys").scalar() == 1
+
+
+def test_0014_check_constraint_rejects_invalid_complexity(tmp_path: Path) -> None:
+    import pytest
+    from sqlalchemy import text
+    from sqlalchemy.exc import IntegrityError
+
+    engine = _engine_at(tmp_path, "0014")
+    with engine.begin() as conn:
+        _insert_task(conn, "t1")
+        for value in ("simple", "normal", "complex"):
+            conn.execute(text("UPDATE tasks SET complexity=:v WHERE id='t1'"), {"v": value})
+        conn.execute(text("UPDATE tasks SET complexity=NULL WHERE id='t1'"))
+    with pytest.raises(IntegrityError), engine.begin() as conn:
+        conn.execute(text("UPDATE tasks SET complexity='bogus' WHERE id='t1'"))
+    with pytest.raises(IntegrityError), engine.begin() as conn:
+        conn.execute(text("UPDATE tasks SET complexity='COMPLEX' WHERE id='t1'"))
+
+
+def test_0014_downgrade_and_upgrade_again_keep_data(tmp_path: Path) -> None:
+    from alembic import command
+    from sqlalchemy import text
+
+    from aicc.db import alembic_config
+
+    engine = _engine_at(tmp_path, "0013")
+    _seed_0013(engine)
+    before = _counts(engine)
+    run_migrations(engine)
+    with engine.begin() as conn:
+        conn.execute(text("UPDATE tasks SET complexity='simple' WHERE id='t1'"))
+
+    command.downgrade(alembic_config(engine), "0013")
+    assert current_revision(engine) == "0013"
+    assert "complexity" not in _columns(engine, "tasks")
+    assert _counts(engine) == before
+
+    run_migrations(engine)
+    assert current_revision(engine) == "0014"
+    assert _counts(engine) == before
+    with engine.connect() as conn:
+        # Die Einstufung geht beim Downgrade verloren; nach erneutem Upgrade ist alles wieder NULL.
+        assert conn.execute(text("SELECT count(*) FROM tasks WHERE complexity IS NOT NULL")).scalar() == 0

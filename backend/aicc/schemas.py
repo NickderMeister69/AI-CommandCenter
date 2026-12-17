@@ -27,6 +27,7 @@ from aicc.domain.enums import (
     RiskLevel,
     RunStatus,
     TaskCategory,
+    TaskComplexity,
     TaskPriority,
     TaskStatus,
 )
@@ -229,6 +230,8 @@ class TaskCreate(BaseModel):
     description: str = Field(default="", max_length=50_000)
     category: TaskCategory
     risk_level: RiskLevel = RiskLevel.MEDIUM
+    # None = nicht eingestuft, gilt bei Freigaben als complex (ADR 0031); kein Standardwert „normal“.
+    complexity: TaskComplexity | None = None
     priority: TaskPriority = TaskPriority.NORMAL
     parent_id: str | None = None
     project_id: str | None = None
@@ -240,6 +243,7 @@ class TaskUpdate(BaseModel):
     description: str | None = Field(default=None, max_length=50_000)
     category: TaskCategory | None = None
     risk_level: RiskLevel | None = None
+    complexity: TaskComplexity | None = None
     priority: TaskPriority | None = None
     progress: int | None = Field(default=None, ge=0, le=100)
     project_id: str | None = None
@@ -281,6 +285,7 @@ class TaskRead(ORMModel):
     description: str
     category: TaskCategory
     risk_level: RiskLevel
+    complexity: TaskComplexity | None
     priority: TaskPriority
     status: TaskStatus
     status_reason: str | None
@@ -672,7 +677,9 @@ class DelegateRequest(BaseModel):
     title: str = Field(min_length=1, max_length=300)
     description: str = Field(default="", max_length=50_000)
     category: TaskCategory = TaskCategory.RESEARCH
-    risk_level: RiskLevel = RiskLevel.LOW
+    # Pflicht, ohne Standardwert: fehlende Angaben dürfen nicht still als „niedrig/normal“ gelten (ADR 0031).
+    risk_level: RiskLevel
+    complexity: Literal["simple", "normal", "complex"]
     reason: str = Field(default="Von Claude Code delegiert", min_length=3, max_length=2000)
     project: str | None = Field(default=None, max_length=200)
     start: bool = True
@@ -684,6 +691,7 @@ class TeamTaskCreate(BaseModel):
     description: str = Field(default="", max_length=50_000)
     category: TaskCategory = TaskCategory.RESEARCH
     risk_level: RiskLevel = RiskLevel.LOW
+    complexity: TaskComplexity | None = None  # None = nicht eingestuft = complex für alle Teilaufgaben
 
 
 class RouteRequest(BaseModel):

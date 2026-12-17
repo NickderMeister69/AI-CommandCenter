@@ -35,6 +35,8 @@ export type TaskCategory =
   | "other";
 
 export type RiskLevel = "low" | "medium" | "high" | "critical";
+/** null = nicht eingestuft (Altbestand), gilt bei Freigaben als "complex" (ADR 0031). */
+export type TaskComplexity = "simple" | "normal" | "complex";
 export type TaskPriority = "low" | "normal" | "high" | "critical";
 export type ActorKind = "user" | "orchestrator" | "agent" | "system";
 export type RecipientKind = "agent" | "team" | "orchestrator" | "user";
@@ -241,6 +243,7 @@ export interface Task {
   description: string;
   category: TaskCategory;
   risk_level: RiskLevel;
+  complexity: TaskComplexity | null;
   priority: TaskPriority;
   status: TaskStatus;
   status_reason: string | null;

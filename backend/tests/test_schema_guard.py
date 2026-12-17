@@ -142,7 +142,7 @@ def test_missing_or_empty_database_needs_explicit_init(tmp_path: Path) -> None:
     assert empty.stat().st_size == 0
 
 
-def _stamp_unknown(path: Path, revision: str = "0014") -> None:
+def _stamp_unknown(path: Path, revision: str = "0099") -> None:
     with contextlib.closing(sqlite3.connect(path)) as conn:
         conn.execute("UPDATE alembic_version SET version_num = ?", (revision,))
         conn.commit()
@@ -157,11 +157,11 @@ def test_unknown_revision_blocks_start_and_migration(tmp_path: Path) -> None:
     path = tmp_path / "zukunft.db"
     url = _db_at(path, HEAD)
     _stamp_unknown(path)
-    with pytest.raises(SchemaError, match=r"0014.*nicht kennt.*Kein automatisches Downgrade"):
+    with pytest.raises(SchemaError, match=r"0099.*nicht kennt.*Kein automatisches Downgrade"):
         create_app(_settings(tmp_path, url))
-    with pytest.raises(MigrationRefused, match="0014"):
+    with pytest.raises(MigrationRefused, match="0099"):
         migrate_to(url, "head")
-    assert _revision(path) == "0014"
+    assert _revision(path) == "0099"
     assert not (tmp_path / "backups").exists()
 
 
@@ -394,7 +394,7 @@ def test_fresh_only_only_for_empty_database(tmp_path: Path) -> None:
 def test_cli_status_changes_nothing(cli_env: Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["migrate"]) == 3  # fehlt: nur Status
     assert not cli_env.exists()
-    _db_at(cli_env, "0012")
+    _db_at(cli_env, "0013")
     before = _sha(cli_env)
     for args in (["migrate"], ["migrate", "--status"]):
         assert main(args) == 3

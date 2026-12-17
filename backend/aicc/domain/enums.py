@@ -60,6 +60,14 @@ class RiskLevel(StrEnum):
     CRITICAL = "critical"
 
 
+class TaskComplexity(StrEnum):
+    """Eingestufte Aufgabenkomplexität (ADR 0031). NULL = nicht eingestuft, gilt als COMPLEX."""
+
+    SIMPLE = "simple"
+    NORMAL = "normal"
+    COMPLEX = "complex"
+
+
 class TaskCategory(StrEnum):
     """Kategorien für Leistungsbewertung und Delegation (kein globaler Score)."""
 

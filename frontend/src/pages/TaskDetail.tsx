@@ -1,7 +1,15 @@
 import { useState, type FormEvent, type ReactNode } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api } from "../api/client";
-import type { AssignmentRole, CheckKind, CheckStatus, MessageType, RecipientKind, TaskDetail as T } from "../api/types";
+import type {
+  AssignmentRole,
+  CheckKind,
+  CheckStatus,
+  MessageType,
+  RecipientKind,
+  TaskComplexity,
+  TaskDetail as T,
+} from "../api/types";
 import {
   Badge,
   buttonCls,
@@ -15,6 +23,7 @@ import {
 } from "../components/ui";
 import {
   categoryLabel,
+  complexityLabel,
   formatTime,
   messageTypeLabel,
   nextStatuses,
@@ -53,6 +62,51 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
     <div className="flex gap-3 py-1 text-sm">
       <dt className="w-40 shrink-0 text-slate-400">{label}</dt>
       <dd className="min-w-0">{children}</dd>
+    </div>
+  );
+}
+
+/** Komplexität anzeigen und nur per Klick speichern; nicht eingestuft (null) wird als komplex gezeigt (ADR 0031). */
+function ComplexityEditor({ task }: { task: T }) {
+  const [value, setValue] = useState<TaskComplexity | "">(task.complexity ?? "");
+  const a = useAction();
+  const done = ["succeeded", "failed", "cancelled"].includes(task.status);
+  return (
+    <div className="space-y-1">
+      <div>
+        {task.complexity ? (
+          complexityLabel[task.complexity]
+        ) : (
+          <>
+            komplex <span className="text-amber-300">(nicht eingestuft – gilt bei Freigaben als komplex)</span>
+          </>
+        )}
+      </div>
+      {!done && (
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            aria-label="Komplexität"
+            className={inputCls}
+            value={value}
+            onChange={(e) => setValue(e.target.value as TaskComplexity | "")}
+          >
+            <option value="">nicht eingestuft</option>
+            {Object.entries(complexityLabel).map(([v, l]) => (
+              <option key={v} value={v}>
+                {l}
+              </option>
+            ))}
+          </select>
+          <button
+            className={ghostButtonCls}
+            disabled={a.busy || value === (task.complexity ?? "")}
+            onClick={() => a.run(() => api.updateTask(task.id, { complexity: value || null, expected_version: task.version }))}
+          >
+            Komplexität speichern
+          </button>
+        </div>
+      )}
+      <ErrorBox error={a.error} />
     </div>
   );
 }
@@ -365,6 +419,9 @@ export function TaskDetail() {
             <Row label="Kategorie">{categoryLabel[t.category]}</Row>
             <Row label="Risiko / Priorität">
               {riskLabel[t.risk_level]} / {priorityLabel[t.priority]}
+            </Row>
+            <Row label="Komplexität">
+              <ComplexityEditor key={`${t.id}:${t.version}`} task={t} />
             </Row>
             <Row label="Verantwortlich">{name(t.responsible_agent_id)}</Row>
             <Row label="Projekt">

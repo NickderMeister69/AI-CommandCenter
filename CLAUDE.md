@@ -52,7 +52,10 @@ Vor dem Verteilen `route_task` fragen (ADR 0018), dann `delegate_task` → `get_
 Lokale Modelle können keine Dateien lesen – den nötigen Kontext in die Aufgabe schreiben. Hardware: RTX 4060 (8 GB).
 Diese Rollen sind **vorläufig** (je ein Funktionstest, 08.12.2026): Laut Projektanweisung keine Delegation ohne
 nachgewiesene Kompetenz – komplexe Programmierung erst nach Benchmark (Phase 4) an andere Agenten geben.
-Durchgesetzt (ADR 0017): `delegate_task` lehnt gesperrte Kategorien ab; `status` zeigt je Agent die `freigaben`.
+Durchgesetzt (ADR 0017, 0031): `delegate_task` verlangt `risk_level` und `complexity` und lehnt gesperrte Kategorien
+sowie zu niedrige Stufen ab (hohes/kritisches Risiko oder „complex“ → mindestens `review`, simple/normal → `assisted`).
+Die Komplexität wird gespeichert (Migration 0014; Datei liegt vor, live erst nach Freigabe). Aufgaben ohne Einstufung
+(`NULL`) gelten weiter als „complex“, außerhalb von Benchmarks also `review`; `status` zeigt je Agent die `freigaben`.
 Stufen und Erfolgsquoten: Seite „Benchmark“ bzw. `GET /api/benchmark/profiles`.
 Orchestrator ist die laufende Claude-Code-Sitzung (mit `aicc`-Werkzeugen); der Agent „Sonnet“ ist ein Arbeiter ohne
 MCP-Werkzeuge (ADR 0014) und kann selbst nicht weiterdelegieren.

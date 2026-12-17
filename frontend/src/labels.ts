@@ -8,6 +8,7 @@ import type {
   ObservedStatus,
   ProjectStatus,
   RiskLevel,
+  TaskComplexity,
   RunStatus,
   FailureKind,
   RoutingDecisionKind,
@@ -76,6 +77,12 @@ export const riskLabel: Record<RiskLevel, string> = {
   critical: "kritisch",
 };
 
+export const complexityLabel: Record<TaskComplexity, string> = {
+  simple: "einfach",
+  normal: "normal",
+  complex: "komplex",
+};
+
 export const priorityLabel: Record<TaskPriority, string> = {
   low: "niedrig",
   normal: "normal",
@@ -117,8 +124,6 @@ export const decisionLabel: Record<RoutingDecisionKind, string> = {
   decompose: "Zerlegen",
   ask: "Rückfrage",
 };
-
-export const complexityLabel = { simple: "einfach", normal: "normal", complex: "komplex" } as const;
 
 export const modelHintLabel = { local: "lokales Modell", sonnet: "Sonnet", opus: "Opus" } as const;
 

@@ -17,6 +17,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from aicc.mcp_server import Backend, BackendError, build_server, error_message
+from tests.conftest import grant
 from tests.test_ollama import FakeOllama, _agent
 
 ORCH = "/api/orchestrator"
@@ -46,7 +47,13 @@ def _settle(client: TestClient, task_id: str, timeout: float = 20) -> dict[str, 
 
 
 def _delegate(client: TestClient, agent: str, **extra: Any) -> dict[str, Any]:
-    body = {"agent": agent, "title": "Log zusammenfassen", "description": "Kontext: Timeout um 08:00"}
+    body = {
+        "agent": agent,
+        "title": "Log zusammenfassen",
+        "description": "Kontext: Timeout um 08:00",
+        "risk_level": "low",  # Pflichtangaben seit ADR 0031
+        "complexity": "normal",
+    }
     body.update(extra)
     r = client.post(f"{ORCH}/tasks", json=body, headers=_h(client))
     assert r.status_code == 201, r.text
@@ -89,7 +96,7 @@ def test_orchestrator_creates_only_local_model_agents(client: TestClient) -> Non
 
 # ------------------------------------------------------------------ Delegieren, Nachricht, Review
 def test_delegate_to_local_model_runs_and_lands_in_review(client: TestClient, fake: FakeOllama) -> None:
-    _agent(client, fake, name="Lokal Qwen")
+    grant(client, _agent(client, fake, name="Lokal Qwen"), "research")
     data = _delegate(client, "lokal qwen")  # Name ohne Groß-/Kleinschreibung
     assert data["run_id"] and data["agent"] == "Lokal Qwen"
     done = _settle(client, data["task_id"])
@@ -102,13 +109,17 @@ def test_delegate_to_local_model_runs_and_lands_in_review(client: TestClient, fa
 
 
 def test_unknown_agent_is_reported(client: TestClient) -> None:
-    r = client.post(f"{ORCH}/tasks", json={"agent": "gibtsnicht", "title": "t"}, headers=_h(client))
+    r = client.post(
+        f"{ORCH}/tasks",
+        json={"agent": "gibtsnicht", "title": "t", "risk_level": "low", "complexity": "normal"},
+        headers=_h(client),
+    )
     assert r.status_code == 404
     assert "gibtsnicht" in r.json()["detail"]
 
 
 def test_message_is_stored_as_orchestrator(client: TestClient, fake: FakeOllama) -> None:
-    _agent(client, fake)
+    grant(client, _agent(client, fake), "research")
     data = _delegate(client, "Lokal Qwen", start=False)
     r = client.post(
         f"{ORCH}/tasks/{data['task_id']}/messages",
@@ -122,7 +133,7 @@ def test_message_is_stored_as_orchestrator(client: TestClient, fake: FakeOllama)
 
 
 def test_review_rejected_sends_back_accepted_closes(client: TestClient, fake: FakeOllama) -> None:
-    _agent(client, fake)
+    grant(client, _agent(client, fake), "research")
     task_id = _delegate(client, "Lokal Qwen")["task_id"]
     _settle(client, task_id)
     r = client.post(
@@ -149,7 +160,7 @@ def test_review_rejected_sends_back_accepted_closes(client: TestClient, fake: Fa
 
 
 def test_review_outside_in_review_is_refused(client: TestClient, fake: FakeOllama) -> None:
-    _agent(client, fake)
+    grant(client, _agent(client, fake), "research")
     task_id = _delegate(client, "Lokal Qwen", start=False)["task_id"]
     r = client.post(
         f"{ORCH}/tasks/{task_id}/review", json={"accepted": True, "notes": "passt"}, headers=_h(client)
@@ -159,7 +170,7 @@ def test_review_outside_in_review_is_refused(client: TestClient, fake: FakeOllam
 
 def test_review_with_failed_required_check_reports_gate_reasons(client: TestClient, fake: FakeOllama) -> None:
     """Das Qualitätsgate gilt auch für Claude Code: offene Pflichtprüfungen verhindern den Abschluss."""
-    _agent(client, fake)
+    grant(client, _agent(client, fake), "research")
     task_id = _delegate(client, "Lokal Qwen")["task_id"]
     _settle(client, task_id)
     r = client.post(f"/api/tasks/{task_id}/checks", json={"name": "Tests", "kind": "test", "required": True})
@@ -219,7 +230,7 @@ def test_mcp_tools_are_listed(client: TestClient) -> None:
 
 
 def test_mcp_full_flow_with_local_model(client: TestClient, fake: FakeOllama) -> None:
-    _agent(client, fake, name="Lokal Qwen")
+    grant(client, _agent(client, fake, name="Lokal Qwen"), "research")
     server = build_server(ClientBackend(client))
     status = _tool(server, "status", {})
     assert [a["name"] for a in status["agents"]] == ["Lokal Qwen"]
@@ -231,6 +242,8 @@ def test_mcp_full_flow_with_local_model(client: TestClient, fake: FakeOllama) ->
         {
             "agent": "Lokal Qwen",
             "title": "Zusammenfassen",
+            "risk_level": "low",
+            "complexity": "simple",
             "description": "Text: A, B, C",
             "wait_seconds": 20,
         },
@@ -296,7 +309,7 @@ def _hook(client: TestClient, payload: dict[str, Any]) -> None:
 
 
 def test_mcp_tool_calls_become_delegation_lines(client: TestClient, fake: FakeOllama) -> None:
-    _agent(client, fake)
+    grant(client, _agent(client, fake), "research")
     task_id = _delegate(client, "Lokal Qwen", start=False)["task_id"]
     _hook(client, {"hook_event_name": "SessionStart", "source": "startup"})
     # delegate_task: Aufgaben-ID nur in der Antwort (als JSON-Text, wie MCP ihn liefert)

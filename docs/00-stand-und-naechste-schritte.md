@@ -146,7 +146,12 @@ des Microsoft-Store-Pythons und läuft nach einem Fehler mit den übrigen Schrit
    `escalation_reasons`. Etappe 3 erledigt: Empfehlungen werden in `routing_decisions` gespeichert (Migration 0013)
    und per Hook der Sitzung zugeordnet. Seit ADR 0032 migriert der Start nie: Steht die Datenbank nicht auf dem
    Stand des Programms, verweigert das Backend den Start und nennt den Befehl (`python -m aicc migrate --target <rev>`,
-   Backend vorher beenden; die Migration legt eine geprüfte Sicherung an). Etappen 4–8 offen.
+   Backend vorher beenden; die Migration legt eine geprüfte Sicherung an). Etappe 4c/4d (ADR 0031): Freigabestufe je
+   Komplexität; `tasks.complexity` mit Migration 0014 (Datei liegt vor, nur auf Testdatenbanken geprüft, live erst
+   nach Freigabe; bestehende Aufgaben bleiben `NULL` und gelten als „complex“). Etappen 4 (Rest) bis 8 offen.
+   **Offene Anforderung 4d (Frontend):** Die Komplexitätsauswahl fehlt noch beim Delegieren von Teilaufgaben und bei
+   Team-Tasks. Im Frontend gibt es dafür bisher kein Formular; Delegation und `create_team_task` laufen nur über REST
+   und die MCP-Werkzeuge (dort getestet). Umgesetzt sind Erstellen, Ändern und TaskDetail mit NULL-Hinweis. Nicht erledigt.
 10. **Migrationen nur nach Freigabe (ADR 0032, 2026-12-15):** Der Start prüft nur das Schema und verweigert bei
    fehlender, veralteter oder unbekannter Revision. `aicc migrate --target <rev>` mit Port- und Sperrprüfung,
    Integritäts- und Fremdschlüsselprüfung, Sicherung über `Connection.backup()` mit Rücksicherungstest und

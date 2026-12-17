@@ -18,6 +18,7 @@ from fastapi.testclient import TestClient
 from aicc.domain.enums import TaskCategory
 from aicc.services import benchmark
 from aicc.services.benchmark_code import grade_code
+from tests.conftest import grant
 from tests.test_claude_code_adapter import COMMAND as FAKE_CLAUDE
 from tests.test_ollama import FakeOllama, _agent
 
@@ -329,21 +330,40 @@ def test_benchmark_task_list(client: TestClient, bench_dir: Path) -> None:
 
 
 # ------------------------------------------------------------------ Stufen und Policy
-def _delegate(client: TestClient, agent: str, category: str) -> Any:
+_RISK = {"risk_level": "low", "complexity": "normal"}  # Pflichtangaben seit ADR 0031
+
+
+def _delegate(client: TestClient, agent: str, category: str, **extra: Any) -> Any:
     token = client.app.state.hook_token  # type: ignore[attr-defined]
     return client.post(
         "/api/orchestrator/tasks",
-        json={"agent": agent, "title": "t", "description": "d", "category": category, "start": False},
+        json={
+            "agent": agent,
+            "title": "t",
+            "description": "d",
+            "category": category,
+            "start": False,
+            **_RISK,
+            **extra,
+        },
         headers={"X-AICC-Orchestrator-Token": token},
     )
 
 
 def test_locked_category_is_never_delegated(client: TestClient, fake: FakeOllama) -> None:
-    _agent(client, fake)
+    agent = _agent(client, fake)
     r = _delegate(client, "Lokal Qwen", "programming")
     assert r.status_code == 409 and "gesperrt" in r.text
     assert client.get("/api/tasks").json() == []  # nichts angelegt
-    assert _delegate(client, "Lokal Qwen", "research").status_code == 201
+    # research ist nicht gesperrt (assisted): complex erst ab review,
+    # simple/normal schon mit assisted (ADR 0031)
+    r = _delegate(client, "Lokal Qwen", "research", complexity="complex")
+    assert r.status_code == 409 and "gesperrt" not in r.text and "mindestens review" in r.text
+    assert len(client.get("/api/tasks").json()) == 0  # abgelehnt, nichts angelegt
+    for complexity in ("simple", "normal"):
+        assert _delegate(client, "Lokal Qwen", "research", complexity=complexity).status_code == 201
+    grant(client, agent, "research")
+    assert _delegate(client, "Lokal Qwen", "research", complexity="complex").status_code == 201
 
 
 def test_user_can_unlock_and_reset_with_events(client: TestClient, fake: FakeOllama) -> None:
@@ -351,15 +371,19 @@ def test_user_can_unlock_and_reset_with_events(client: TestClient, fake: FakeOll
     url = f"/api/agents/{agent['id']}/levels/programming"
     assert client.put(url, json={"level": "assisted", "reason": "x"}).status_code == 422
     assert client.put(url, json={"level": "assisted", "reason": "manuell geprüft"}).status_code == 200
-    assert _delegate(client, "Lokal Qwen", "programming").status_code == 201
     p = _profile(client, agent["id"], "programming")
     assert (p["level"], p["source"]) == ("assisted", "user")
+    r = _delegate(
+        client, "Lokal Qwen", "programming", complexity="complex"
+    )  # entsperrt, „complex“ erst ab review
+    assert r.status_code == 409 and "gesperrt" not in r.text and "mindestens review" in r.text
+    assert client.put(url, json={"level": "review", "reason": "manuell geprüft"}).status_code == 200
+    assert _delegate(client, "Lokal Qwen", "programming", complexity="complex").status_code == 201
     assert client.delete(url).status_code == 200
     assert _profile(client, agent["id"], "programming")["level"] == "locked"
     changes = [e for e in client.get("/api/events").json() if e["type"] == "agent.level_changed"]
-    assert [(e["data"]["from"], e["data"]["to"]) for e in changes][-2:] in (
-        [("locked", "assisted"), ("assisted", "locked")],
-        [("assisted", "locked"), ("locked", "assisted")],  # je nach Sortierung der Ereignisliste
+    assert sorted((e["data"]["from"], e["data"]["to"]) for e in changes) == sorted(
+        [("locked", "assisted"), ("assisted", "review"), ("review", "locked")]
     )
 
 

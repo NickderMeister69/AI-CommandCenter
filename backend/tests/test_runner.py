@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 from aicc.config import Settings
 from aicc.main import create_app
 from aicc.models import Run, Task
-from tests.conftest import BASE_URL, CLIENT_HEADERS
+from tests.conftest import BASE_URL, CLIENT_HEADERS, grant
 
 PY = sys.executable
 
@@ -58,6 +58,7 @@ def _task(client: TestClient, project: dict | None, agent: dict, **extra: object
         **extra,
     }
     t = client.post("/api/tasks", json=payload).json()
+    grant(client, agent, t["category"])
     r = client.post(f"/api/tasks/{t['id']}/assignments", json={"agent_id": agent["id"], "reason": "Test"})
     assert r.status_code == 201, r.text
     return r.json()

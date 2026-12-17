@@ -8,12 +8,13 @@ from sqlalchemy.orm import Session
 from aicc.domain.enums import ActorKind, MessageType, RecipientKind
 from aicc.models import Message
 from aicc.services import messages
-from tests.conftest import make_agent, make_task
+from tests.conftest import grant, make_agent, make_task
 
 
 def _setup(client: TestClient) -> tuple[dict, dict]:
     agent = make_agent(client)
     task = make_task(client)
+    grant(client, agent)
     client.post(f"/api/tasks/{task['id']}/assignments", json={"agent_id": agent["id"], "reason": "test"})
     return agent, task
 

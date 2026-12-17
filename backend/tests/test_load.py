@@ -7,6 +7,7 @@ from datetime import UTC, datetime, timedelta
 from fastapi.testclient import TestClient
 
 from aicc.services.load import busy_share
+from tests.conftest import grant
 
 T0 = datetime(2026, 12, 8, 12, 0, tzinfo=UTC)
 
@@ -36,6 +37,7 @@ def test_network_stats_for_agent_with_runs(client: TestClient) -> None:
             "/api/tasks", json={"title": "t", "description": "d", "category": "research", "risk_level": "low"}
         )
         task_id = r.json()["id"]
+        grant(client, agent, "research")
         client.post(f"/api/tasks/{task_id}/assignments", json={"agent_id": agent["id"], "reason": "Test"})
         assert client.post(f"/api/tasks/{task_id}/runs", json={}).status_code in {201, 202}
         client.app.state.runner.wait_idle(20)  # type: ignore[attr-defined]

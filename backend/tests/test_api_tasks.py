@@ -3,10 +3,11 @@ from __future__ import annotations
 import pytest
 from fastapi.testclient import TestClient
 
-from tests.conftest import make_agent, make_task, transition
+from tests.conftest import grant, make_agent, make_task, transition
 
 
 def _assign(client: TestClient, task: dict, agent: dict, role: str = "responsible") -> dict:
+    grant(client, agent, task["category"])
     r = client.post(
         f"/api/tasks/{task['id']}/assignments",
         json={"agent_id": agent["id"], "role": role, "reason": "Benchmark-Ergebnis log_analysis"},
