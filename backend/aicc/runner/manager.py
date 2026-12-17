@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import logging
 import os
+import subprocess
 import threading
 import time
 from collections.abc import Callable
@@ -47,7 +48,7 @@ from aicc.domain.enums import (
     TaskStatus,
 )
 from aicc.models import Agent, Message, Project, QualityCheck, Run, Task, TaskWorktree, utcnow
-from aicc.runner.process import ProcessOutcome, ProcessSpec, run_process
+from aicc.runner.process import ProcessOutcome, ProcessSpec, kill_tree, run_process
 from aicc.services import agents, attempts, events, messages, release, tasks, team, usage, worktrees
 from aicc.services.errors import ConflictError, NotFoundError, ServiceError
 
@@ -69,6 +70,9 @@ class RunManager:
         self._gpu = threading.BoundedSemaphore(settings.local_model_parallel)
         self._cancel: dict[str, threading.Event] = {}
         self._threads: dict[str, threading.Thread] = {}
+        # Prozess-Handles laufender Läufe (nur im Speicher). Beim Herunterfahren wird nur über dieses
+        # Popen-Objekt beendet – nie über eine in der DB gespeicherte PID (PID-Wiederverwendung).
+        self._procs: dict[str, subprocess.Popen[str]] = {}
         self._lock = threading.Lock()
         self._closing = False  # gesetzt von shutdown(): keine Nachlauf-Aktionen (= keine neuen Läufe) mehr
         # Vom Benutzer abgebrochene Läufe: unterscheidet „cancelled“ von „interrupted“ (Herunterfahren).
@@ -421,29 +425,57 @@ class RunManager:
         session.commit()
         return count
 
+    def _register_process(self, run_id: str, proc: subprocess.Popen[str]) -> None:
+        with self._lock:
+            self._procs[run_id] = proc
+
     def shutdown(self, timeout: float = 15.0) -> list[str]:
         """Bricht alle Läufe ab und wartet insgesamt höchstens `timeout` Sekunden (eine gemeinsame Frist).
 
-        Liefert die Namen der Threads, die die Frist überschritten haben. Deren Läufe bleiben gespeichert
-        „laufend“ und werden beim nächsten Start als unterbrochen gekennzeichnet (recover_on_startup) –
-        nie als erfolgreich. Prozesse werden nur über den normalen Abbruchweg beendet, nicht zusätzlich.
+        Liefert die Namen der Threads, die die Frist überschritten haben. Deren Prozesse werden danach über
+        das registrierte Popen-Objekt beendet (nur wenn es noch läuft); Ergebnis je Lauf im Log. Die Läufe
+        selbst bleiben bei Bedarf gespeichert „laufend“ und werden beim nächsten Start als unterbrochen
+        gekennzeichnet (recover_on_startup) – nie als erfolgreich.
         """
         deadline = time.monotonic() + timeout
         with self._lock:
             self._closing = True
             for event in self._cancel.values():
                 event.set()
-            threads = list(self._threads.values())
-        for t in threads:
+            threads = list(self._threads.items())
+        for _, t in threads:
             t.join(timeout=max(0.0, deadline - time.monotonic()))
-        late = [t.name for t in threads if t.is_alive()]
+        late_runs = [(run_id, t) for run_id, t in threads if t.is_alive()]
+        late = [t.name for _, t in late_runs]
         if late:
             log.warning(
                 "Runner-Threads nach Ablauf der Frist noch aktiv – ihre Läufe werden beim nächsten Start "
                 "als unterbrochen gekennzeichnet",
                 extra={"threads": late, "timeout_s": timeout},
             )
+            for run_id, _ in late_runs:
+                self._kill_late_process(run_id)
         return late
+
+    def _kill_late_process(self, run_id: str) -> None:
+        with self._lock:
+            proc = self._procs.get(run_id)
+        if proc is None:
+            return  # kein verifiziertes Prozessobjekt → kein Kill
+        pid = proc.pid
+        if proc.poll() is not None:
+            result = "bereits beendet"
+        else:
+            kill_tree(proc)
+            try:
+                proc.wait(timeout=3)
+                result = "beendet"
+            except subprocess.TimeoutExpired:
+                result = "nicht beendet"
+        log.warning(
+            "Verspäteter Lauf: Prozess beim Herunterfahren behandelt",
+            extra={"run_id": run_id, "pid": pid, "kill_result": result},
+        )
 
     def active_count(self) -> int:
         """Anzahl laufender Läufe und Prüfungen."""
@@ -526,6 +558,7 @@ class RunManager:
         finally:
             with self._lock:
                 self._cancel.pop(run_id, None)
+                self._procs.pop(run_id, None)
 
     def _execute_direct(
         self, run_id: str, adapter: DirectAdapter | None, request: RunRequest, cancel: threading.Event
@@ -640,6 +673,7 @@ class RunManager:
                 spec,
                 on_line=sink,
                 on_start=on_start,
+                on_process=lambda proc: self._register_process(run_id, proc),
                 cancel=cancel,
                 tail_chars=self._settings.result_tail_chars,
             )

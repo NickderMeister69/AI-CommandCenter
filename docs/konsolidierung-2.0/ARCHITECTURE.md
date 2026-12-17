@@ -51,7 +51,7 @@ Der aktuelle Ablauf:
 1. `/api/system/shutdown` → nach 0,5 s `server.should_exit=True` [Code: desktop.py:277-300].
 2. uvicorn schließt alle Verbindungen.
 3. Danach wartet uvicorn höchstens `SHUTDOWN_TIMEOUT` (5 s, `aicc/config.py`) auf noch laufende Request-Tasks und bricht sie dann ab. Das gilt für `aicc desktop` und (seit R1) auch für `aicc serve`.
-4. Danach läuft der Lifespan-Shutdown (`main.py`, `_running`) in einem `try/finally`, auch wenn der Lauf mit einer Exception endet: Überwachungsschleifen abbrechen und mit `gather(..., return_exceptions=True)` abwarten, `runner.shutdown(15 s)` in `asyncio.to_thread` (die Ereignisschleife bleibt frei), danach immer `engine.dispose()`. Ein Fehler im Runner-Shutdown wird protokolliert und überspringt `engine.dispose()` nicht.
+4. Danach läuft der Lifespan-Shutdown (`main.py`, `_running`) in einem `try/finally`, auch wenn der Lauf mit einer Exception endet: Überwachungsschleifen abbrechen und mit `gather(..., return_exceptions=True)` abwarten, `runner.shutdown(RUNNER_SHUTDOWN_TIMEOUT = 15 s)` in `asyncio.to_thread` (die Ereignisschleife bleibt frei; getrennt von `SHUTDOWN_TIMEOUT = 5 s` für uvicorn), danach immer `engine.dispose()`. Nach der gemeinsamen Frist beendet der Runner verspätete Läufe über die In-Memory-Registry `run_id → Popen` (nur `poll() is None`, nie über die DB-PID); verspätete `_finalize_run`-Aufrufe setzen den Lauf auf `INTERRUPTED` und starten keine Folgeläufe. Ein Fehler im Runner-Shutdown wird protokolliert und überspringt `engine.dispose()` nicht.
 
 Damit ist Schritt 4 nicht mehr von einem hängenden Schritt 3 abhängig. Siehe [OPEN_ISSUES.md](OPEN_ISSUES.md), I-1 und I-2.
 

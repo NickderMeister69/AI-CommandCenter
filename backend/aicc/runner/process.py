@@ -11,6 +11,7 @@ Bewusst mit Threads statt asyncio-Subprozessen: funktioniert unabhängig von der
 from __future__ import annotations
 
 import contextlib
+import logging
 import os
 import shutil
 import signal
@@ -25,7 +26,11 @@ from typing import Any
 
 from aicc.domain.secrets_guard import redact
 
+log = logging.getLogger(__name__)
+
 _TERMINATE_GRACE_SECONDS = 3.0
+_TASKKILL_TIMEOUT_SECONDS = 8.0  # taskkill darf das Herunterfahren nicht unbegrenzt blockieren
+_WAIT_AFTER_KILL_SECONDS = 10.0
 
 
 @dataclass(frozen=True)
@@ -65,24 +70,41 @@ def resolve_executable(name: str) -> str | None:
     return shutil.which(name)
 
 
-def _kill_tree(proc: subprocess.Popen[str]) -> None:
+def kill_tree(proc: subprocess.Popen[str], *, taskkill_timeout: float = _TASKKILL_TIMEOUT_SECONDS) -> None:
+    """Beendet den Prozessbaum von `proc` (nur über das übergebene Popen-Objekt, nie über eine fremde PID).
+
+    Wirft nicht: Ein fehlgeschlagener oder zu langsamer Versuch wird protokolliert; unter Windows
+    folgt dann `proc.kill()` für den Elternprozess. Das Ergebnis prüft der Aufrufer über `proc.poll()`.
+    """
     if proc.poll() is not None:
         return
     if sys.platform == "win32":  # direkte Prüfung, damit mypy den POSIX-Zweig plattformgerecht ausblendet
-        subprocess.run(  # noqa: S603 - fester Befehl, PID ist eine Zahl
-            ["taskkill", "/PID", str(proc.pid), "/T", "/F"],  # noqa: S607
-            capture_output=True,
-            check=False,
-        )
+        try:
+            subprocess.run(  # noqa: S603 - fester Befehl, PID ist eine Zahl
+                ["taskkill", "/PID", str(proc.pid), "/T", "/F"],  # noqa: S607
+                capture_output=True,
+                check=False,
+                timeout=taskkill_timeout,
+            )
+        except (subprocess.TimeoutExpired, OSError) as exc:
+            log.warning(
+                "taskkill fehlgeschlagen, Rückfall auf Popen.kill() (nur Elternprozess)",
+                extra={"pid": proc.pid, "reason": type(exc).__name__},
+            )
+            with contextlib.suppress(OSError):
+                proc.kill()
     else:
         try:
             os.killpg(proc.pid, signal.SIGTERM)
         except ProcessLookupError:
             return
+        except OSError as exc:
+            log.warning("killpg fehlgeschlagen", extra={"pid": proc.pid, "reason": type(exc).__name__})
+            return
         deadline = time.monotonic() + _TERMINATE_GRACE_SECONDS
         while time.monotonic() < deadline and proc.poll() is None:
             time.sleep(0.05)
-        with contextlib.suppress(ProcessLookupError):
+        with contextlib.suppress(OSError):
             os.killpg(proc.pid, signal.SIGKILL)
 
 
@@ -91,6 +113,7 @@ def run_process(
     *,
     on_line: Callable[[str], None] | None = None,
     on_start: Callable[[int], None] | None = None,
+    on_process: Callable[[subprocess.Popen[str]], None] | None = None,
     cancel: threading.Event | None = None,
     tail_chars: int = 20_000,
 ) -> ProcessOutcome:
@@ -140,6 +163,8 @@ def run_process(
     except OSError as exc:
         return ProcessOutcome(None, False, False, 0, 0, "", error=f"Start fehlgeschlagen: {exc}")
 
+    if on_process:
+        on_process(proc)  # Manager merkt sich das Handle, um beim Herunterfahren gezielt zu beenden
     if on_start:
         on_start(proc.pid)
 
@@ -186,20 +211,27 @@ def run_process(
     while proc.poll() is None:
         if cancel.is_set():
             cancelled = True
-            _kill_tree(proc)
+            kill_tree(proc)
             break
         if time.monotonic() > deadline:
             timed_out = True
-            _kill_tree(proc)
+            kill_tree(proc)
             break
         time.sleep(0.05)
 
+    stuck_error: str | None = None
     try:
-        proc.wait(timeout=10)
+        proc.wait(timeout=_WAIT_AFTER_KILL_SECONDS)
     except subprocess.TimeoutExpired:
-        _kill_tree(proc)
-        proc.wait(timeout=10)
+        kill_tree(proc)
+        try:
+            proc.wait(timeout=_WAIT_AFTER_KILL_SECONDS)
+        except subprocess.TimeoutExpired:
+            stuck_error = f"Prozess ließ sich nicht beenden (PID {proc.pid})"
+            log.warning(stuck_error, extra={"pid": proc.pid})
     reader.join(timeout=5)
+    if cancel.is_set() and not timed_out and not cancelled and stuck_error is None and proc.returncode != 0:
+        cancelled = True  # von außen beendet (z. B. Herunterfahren), nachdem der Abbruch gesetzt wurde
 
     with lock:
         text = "\n".join(tail)
@@ -213,4 +245,5 @@ def run_process(
         tail=text,
         pid=proc.pid,
         tail_truncated=truncated,
+        error=stuck_error,
     )

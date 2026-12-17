@@ -21,7 +21,7 @@ from starlette.types import Scope
 from aicc import __version__
 from aicc.api.routes import orch, router, ws_router
 from aicc.api.security import LocalOnlyMiddleware
-from aicc.config import Settings, get_settings
+from aicc.config import RUNNER_SHUTDOWN_TIMEOUT, Settings, get_settings
 from aicc.db import (
     SchemaError,
     SchemaLock,
@@ -143,7 +143,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             await asyncio.gather(*loops, return_exceptions=True)
             try:
                 # Thread, damit die Ereignisschleife beim Warten auf Läufe (bis 15 s) weiterläuft.
-                await asyncio.to_thread(runner.shutdown)
+                await asyncio.to_thread(runner.shutdown, RUNNER_SHUTDOWN_TIMEOUT)
             except Exception:
                 log.exception("Runner-Shutdown fehlgeschlagen")
             finally:
