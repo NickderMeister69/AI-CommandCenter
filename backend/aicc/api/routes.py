@@ -906,7 +906,12 @@ async def events_stream(websocket: WebSocket, after_id: int | None = None) -> No
         for task in pending:
             task.cancel()
         # Abschluss abwarten (auch bei eigenem Abbruch), damit keine verwaisten Tasks bleiben
-        await asyncio.gather(*pending, return_exceptions=True)
+        # wait statt gather: gather ersetzt den eigenen Abbruch durch den der Kind-Tasks, die Kennung geht
+        # verloren, an der anyio einen gewollten Abbruch erkennt (CancelledError drang nach außen).
+        await asyncio.wait(pending)
+        for task in pending:
+            if not task.cancelled():
+                task.exception()  # abgeholt, sonst meldet asyncio „never retrieved“
         with contextlib.suppress(RuntimeError, WebSocketDisconnect):
             await websocket.close()
 
