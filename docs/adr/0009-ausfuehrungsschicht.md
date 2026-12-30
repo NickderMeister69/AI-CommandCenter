@@ -33,6 +33,11 @@ Das muss unabhängig vom konkreten Anbieter funktionieren und ab dem ersten Tag 
 11. **Migrationen unter SQLite** laufen mit deaktivierten Fremdschlüsseln und anschließendem `foreign_key_check`,
     weil der Batch-Modus Tabellen neu aufbaut und `ON DELETE CASCADE` sonst abhängige Daten löschen würde
     (durch Test mit Altdaten belegt).
+12. **Selector-Ereignisschleife für den Server** (`SERVER_LOOP`, ergänzt 30.12.2026) für `aicc desktop` und
+    `aicc serve`. Die Windows-Standardschleife (Proactor) schließt den Port, wenn eine Verbindung beim Annehmen
+    abbricht (`Accept failed on a socket`, WinError 64). Der Prozess lief dann ohne Port weiter und hielt die
+    Datenbanksperre (aufgetreten am 24. und 28.12.2026). Asyncio-Subprozesse, die Proactor bräuchten, nutzt das
+    Backend nicht (Punkt 2).
 
 ## Grenzen
 - Der CLI-Adapter kann während eines Laufs keine Nachrichten zustellen und liefert keine Tool-Aufrufe.

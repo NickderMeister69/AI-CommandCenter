@@ -30,7 +30,7 @@ from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from typing import Any
 
-from aicc.config import SHUTDOWN_TIMEOUT, Settings
+from aicc.config import SERVER_LOOP, SHUTDOWN_TIMEOUT, Settings
 
 log = logging.getLogger(__name__)
 WINDOW_TITLE = "AI Command Center"
@@ -290,6 +290,7 @@ def run(settings: Settings, *, show_window: bool = True) -> int:
         host=settings.host,
         port=settings.port,
         log_config=None,
+        loop=SERVER_LOOP,
         timeout_graceful_shutdown=SHUTDOWN_TIMEOUT,
     )
     server = uvicorn.Server(config)

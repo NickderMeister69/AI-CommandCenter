@@ -259,3 +259,91 @@ def test_desktop_shutdown_is_bounded_when_a_request_never_finishes(
     assert not t.is_alive(), "run() hängt beim Beenden"
     assert result["rc"] == 0
     assert desktop.backend_running(settings, timeout=0.5) is False
+
+
+def test_aborted_connection_does_not_close_the_port() -> None:
+    """WinError 64 beim Annehmen darf nur diese Verbindung kosten, nicht den ganzen Port (ADR 0009)."""
+    import asyncio
+    import socket
+
+    import uvicorn
+
+    from aicc.config import SERVER_LOOP
+
+    class FlakySocket(socket.socket):
+        failures = 1
+
+        def accept(self):  # type: ignore[no-untyped-def]
+            if self.failures:
+                self.failures -= 1
+                raise OSError(64, "Der angegebene Netzwerkname ist nicht mehr verfügbar")
+            return super().accept()
+
+    factory = uvicorn.Config("aicc.main:app", loop=SERVER_LOOP).get_loop_factory()
+    assert factory is not None
+    loop = factory()
+    errors: list[dict[str, object]] = []
+    loop.set_exception_handler(lambda _loop, ctx: errors.append(ctx))
+
+    async def scenario() -> bytes:
+        async def handle(_reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+            writer.write(b"ok")
+            writer.close()
+
+        sock = FlakySocket()
+        sock.bind(("127.0.0.1", 0))
+        server = await asyncio.start_server(handle, sock=sock)
+        reader, writer = await asyncio.open_connection(*sock.getsockname())
+        data = await asyncio.wait_for(reader.read(), 5)
+        writer.close()
+        server.close()
+        return data
+
+    try:
+        assert isinstance(loop, asyncio.SelectorEventLoop)
+        assert loop.run_until_complete(scenario()) == b"ok"
+        assert len(errors) == 1  # der Fehler ist wirklich aufgetreten
+    finally:
+        loop.close()
+
+
+def test_both_start_commands_use_the_safe_loop(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import uvicorn
+
+    from aicc import __main__ as cli
+    from aicc import main
+    from aicc.config import SERVER_LOOP
+
+    class Started(Exception):
+        pass
+
+    loops: list[object] = []
+
+    def capture(*_args: object, **kwargs: object) -> None:
+        loops.append(kwargs.get("loop"))
+        raise Started
+
+    monkeypatch.setattr(uvicorn, "Config", capture)
+    monkeypatch.setattr(uvicorn, "run", capture)
+    dist = tmp_path / "dist"
+    dist.mkdir()
+    (dist / "index.html").write_text("x", encoding="utf-8")
+    url = f"sqlite:///{tmp_path / 'd.db'}"
+    migrate_db(url)
+    settings = Settings(
+        port=1,
+        database_url=url,
+        runs_dir=str(tmp_path / "runs"),
+        hook_token_file=str(tmp_path / "t"),
+        frontend_dist=str(dist),
+        log_json=False,
+    )
+    app = create_app(settings)
+    monkeypatch.setattr(main, "create_app", lambda _settings: app)
+    monkeypatch.setattr(cli, "get_settings", lambda: settings)
+    monkeypatch.setattr(desktop, "backend_running", lambda *_a, **_k: False)
+    with pytest.raises(Started):
+        desktop.run(settings)
+    with pytest.raises(Started):
+        cli.main(["serve"])
+    assert loops == [SERVER_LOOP, SERVER_LOOP]

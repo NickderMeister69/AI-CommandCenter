@@ -14,6 +14,10 @@ SHUTDOWN_TIMEOUT = (
     5  # Sekunden, die „Beenden“ (Desktop wie `aicc serve`) auf offene Anfragen/Verbindungen wartet
 )
 RUNNER_SHUTDOWN_TIMEOUT = 15  # Sekunden, die der Runner danach auf laufende Läufe wartet (separate Frist)
+# Ereignisschleife für uvicorn. Die Windows-Standardschleife (Proactor) schließt nach einer beim Annehmen
+# abgebrochenen Verbindung (WinError 64) den ganzen Port; der Prozess liefe ohne Port weiter und hielte die
+# Datenbanksperre. Die Selector-Schleife verwirft nur diese eine Verbindung (ADR 0009, Punkt 12).
+SERVER_LOOP = "asyncio:SelectorEventLoop"
 
 
 class Settings(BaseSettings):

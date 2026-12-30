@@ -57,6 +57,16 @@ Danach läuft das Command Center ab jeder Anmeldung **unsichtbar im Hintergrund*
 Einschalten, Ausschalten und Beenden. Beenden geht auch unten in der Seitenleiste „Command Center beenden …“.
 Autostart entfernen: `.\scripts\install-autostart.ps1 -Remove`.
 
+**Meldung „Die Sperre der Datenbank ist belegt“:** Ein altes Backend läuft noch. In PowerShell beenden, dann neu starten:
+
+```powershell
+Get-CimInstance Win32_Process |
+  Where-Object { $_.Name -match '^(python|pythonw|uv)\.exe$' -and $_.CommandLine -match 'aicc (desktop|serve)' } |
+  ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+```
+
+Die bekannte Ursache (Port nach abgebrochener Verbindung geschlossen, WinError 64) ist seit 30.12.2026 behoben (ADR 0009, Punkt 12).
+
 **Für die Entwicklung (zwei Konsolenfenster, Oberfläche mit Hot-Reload):**
 
 ```powershell

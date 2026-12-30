@@ -6,7 +6,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from aicc.config import SHUTDOWN_TIMEOUT, Settings, get_settings
+from aicc.config import SERVER_LOOP, SHUTDOWN_TIMEOUT, Settings, get_settings
 from aicc.db import SchemaError, ensure_schema_current, make_engine
 from aicc.logging_setup import configure_logging
 
@@ -226,6 +226,7 @@ def main(argv: list[str] | None = None) -> int:
             host=settings.host,
             port=settings.port,
             log_config=None,
+            loop=SERVER_LOOP,
             timeout_graceful_shutdown=SHUTDOWN_TIMEOUT,
         )
     except SystemExit:  # uvicorn beendet jeden Startfehler mit 3 – hier nach Ursache trennen
